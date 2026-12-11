@@ -1,0 +1,56 @@
+name: Publish Flight Paths
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Publish the version in module.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./module.json").version')"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid module version: $version" >&2
+            exit 1
+          fi
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+
+          assets="$RUNNER_TEMP/flight-paths-release"
+          mkdir -p "$assets"
+          cp module.json "$assets/module.json"
+          git archive --format=zip --prefix=flight-paths/ \
+            --output="$assets/flight-paths-$version.zip" HEAD \
+            module.json README.md assets docs lang scripts styles templates
+
+          gh release create "$tag" "$assets/module.json" "$assets/flight-paths-$version.zip" \
+            --target "$GITHUB_SHA" --latest --title "Flight Paths $tag · 飞行路径" --notes-file - <<'NOTES'
+          适用 Foundry VTT 13.351 和 dnd5e 5.3.3。
+
+          - 通过 Token HUD 规划三维飞行、原地升降和多段路线。
+          - 调整加速、巡航及减速节奏，使用写实翼型或自定义左右翼贴图。
+          - 使用清单安装，或将 ZIP 中的 flight-paths 文件夹解压到 Foundry 用户数据目录下的 Data/modules/。
+
+          [Foundry 安装清单](https://github.com/TevionL/flight-paths/releases/latest/download/module.json)
+          [中文使用说明](https://github.com/TevionL/flight-paths#readme)
+          NOTES
