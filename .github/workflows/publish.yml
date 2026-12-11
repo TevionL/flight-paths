@@ -54,3 +54,21 @@ jobs:
           [Foundry 安装清单](https://github.com/TevionL/flight-paths/releases/latest/download/module.json)
           [中文使用说明](https://github.com/TevionL/flight-paths#readme)
           NOTES
+
+      - name: Verify public installer downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./module.json").version')"
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          manifest="$base/latest/download/module.json"
+          archive="$base/download/v$version/flight-paths-$version.zip"
+          output="$RUNNER_TEMP/flight-public-check"
+          mkdir -p "$output"
+          curl -fLsS --max-time 15 --retry 3 "$manifest" -o "$output/module.json"
+          cmp module.json "$output/module.json"
+          node -e 'const fs=require("node:fs");const m=JSON.parse(fs.readFileSync(process.argv[1]));if(m.download!==process.argv[2]) process.exit(1)' "$output/module.json" "$archive"
+          curl -fLsS --max-time 30 --retry 3 "$archive" -o "$output/module.zip"
+          unzip -tq "$output/module.zip"
+          unzip -p "$output/module.zip" flight-paths/module.json | cmp "$output/module.json" -
+          echo "Verified the public Foundry manifest and installer ZIP for v$version."
