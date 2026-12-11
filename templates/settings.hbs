@@ -1,0 +1,103 @@
+<div class="flight-settings-body">
+  {{#unless tokenEditor}}
+    {{#if worldAccess}}
+      <nav class="flight-settings-nav tabs">
+        {{#each tabs}}
+          <button type="button" class="{{#if active}}active{{/if}}" data-action="tab" data-group="flight" data-tab="{{id}}" aria-pressed="{{active}}">
+            <i class="{{icon}}" aria-hidden="true" inert></i>
+            {{label}}
+          </button>
+        {{/each}}
+      </nav>
+
+      <section class="flight-settings-panel tab {{#if active.movement}}active{{/if}}" data-group="flight" data-tab="movement">
+        <label class="flight-settings-single">
+          <span>{{t.groundElevation}}</span>
+          <input type="number" name="groundElevation" value="{{ground}}" step="any">
+        </label>
+        <p class="hint">{{t.groundHint}}</p>
+      </section>
+
+      <section class="flight-settings-panel tab {{#if active.motion}}active{{/if}}" data-group="flight" data-tab="motion">
+        <fieldset>
+          <legend>{{t.timing}}</legend>
+          <div class="flight-settings-grid">
+            {{#each phaseFields}}
+              <label>
+                <span>{{label}}</span>
+                <input type="number" name="{{key}}" min="{{min}}" max="{{max}}" step="{{step}}" value="{{value}}">
+              </label>
+            {{/each}}
+          </div>
+          <p class="hint">{{t.timingHint}}</p>
+        </fieldset>
+        <div class="flight-settings-grid">
+          {{#each speedFields}}
+            <label>
+              <span>{{label}}</span>
+              <input type="number" name="{{key}}" min="{{min}}" max="{{max}}" step="{{step}}" value="{{value}}">
+            </label>
+          {{/each}}
+        </div>
+      </section>
+    {{/if}}
+  {{/unless}}
+
+  {{#if wingsVisible}}
+    <section class="flight-settings-panel {{#unless tokenEditor}}tab {{#if active.wings}}active{{/if}}{{/unless}}"
+      {{#unless tokenEditor}}data-group="flight" data-tab="wings"{{/unless}} data-wing-fields>
+      {{#if tokenEditor}}<p class="hint">{{t.tokenHint}}</p>{{/if}}
+      <label class="flight-settings-single">
+        <span>{{t.wingStyle}}</span>
+        <select name="style">
+          {{#each styles}}
+            <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+          {{/each}}
+        </select>
+      </label>
+      <div class="flight-settings-grid">
+        {{#each wingFields}}
+          <label>
+            <span>{{label}}</span>
+            <input type="number" name="{{key}}" min="{{min}}" max="{{max}}" step="{{step}}" value="{{value}}">
+          </label>
+        {{/each}}
+      </div>
+      <div class="flight-settings-images" data-wing-images {{#unless imported}}hidden{{/unless}}>
+        <p class="hint">{{t.imageHint}}</p>
+        {{#each images}}
+          <label for="{{id}}">{{label}}</label>
+          <div class="flight-settings-image-row">
+            <input id="{{id}}" type="text" name="{{key}}" value="{{value}}" spellcheck="false">
+            <button type="button" data-action="browse" data-image-field="{{key}}" title="{{../t.browse}}" aria-label="{{../t.browse}}">
+              <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
+            </button>
+            <img alt="" data-image-preview="{{key}}" hidden>
+          </div>
+        {{/each}}
+        <p class="hint">{{t.rightHint}}</p>
+      </div>
+    </section>
+  {{/if}}
+
+  {{#unless tokenEditor}}
+    <section class="flight-settings-panel tab {{#if active.display}}active{{/if}}" data-group="flight" data-tab="display">
+      <label class="flight-settings-single">
+        <span>{{t.displayMode}}</span>
+        <select name="wingMotion">
+          {{#each displayModes}}
+            <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+          {{/each}}
+        </select>
+      </label>
+    </section>
+  {{/unless}}
+
+  <footer class="flight-settings-footer">
+    {{#if tokenEditor}}<button type="button" data-action="restore">{{t.reset}}</button>{{/if}}
+    <button type="submit" class="flight-settings-save">
+      <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+      {{t.save}}
+    </button>
+  </footer>
+</div>

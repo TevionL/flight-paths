@@ -1,0 +1,27 @@
+{
+  "FLIGHTPATHS": {
+    "Ground": "Default ground elevation",
+    "GroundHint": "Scene units. This is the target elevation of the planner’s Land button unless the GM overrides it for the scene.",
+    "WingMode": "Wing animation on this client",
+    "WingImageRequired": "Choose a left-wing image before saving.",
+    "WingModeHint": "Display animated wings, a still wing silhouette, or hide them on this client.",
+    "Animate": "Animated",
+    "Static": "Still",
+    "Off": "Hidden",
+    "NoControl": "You cannot move this token.",
+    "NoSpeed": "This token no longer has a flying speed. Its current elevation is preserved for the GM.",
+    "NotYourTurn": "This token can fly on its own turn.",
+    "Paused": "The game is paused.",
+    "Stale": "The token has moved. Reopen the flight planner from its new position.",
+    "Busy": "The token is already moving. Wait for its current movement to finish.",
+    "Blocked": "The planned path is blocked by movement restrictions.",
+    "WrongLanding": "Set the final waypoint to the scene's landing elevation.",
+    "NoPath": "Choose a destination or change the target elevation.",
+    "Budget": "This path exceeds the token's available movement.",
+    "MoveRejected": "Foundry did not accept this move. Check the path and current movement budget.",
+    "GMOnly": "Only the GM can change this setting.",
+    "NoCombatTurn": "Select a token in an active combat turn.",
+    "InvalidAmount": "Enter a finite numeric amount.",
+    "FlightLost": "{name} has lost its flying speed at elevation {elevation}. Review whether it falls."
+  }
+}

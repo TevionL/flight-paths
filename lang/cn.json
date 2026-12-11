@@ -1,0 +1,27 @@
+{
+  "FLIGHTPATHS": {
+    "Ground": "默认地面标高",
+    "GroundHint": "使用场景距离单位。规划器的「降落」会用此高度，GM 可为当前场景另设标高。",
+    "WingMode": "本机翅膀显示",
+    "WingImageRequired": "保存前请选择一张左翼图片。",
+    "WingModeHint": "本机可播放动态翅膀、显示静态翅膀或隐藏翼效。",
+    "Animate": "动态",
+    "Static": "静态",
+    "Off": "隐藏",
+    "NoControl": "你无权移动此 Token。",
+    "NoSpeed": "此 Token 已无飞行速度。当前位置和高度保留，由 GM 裁定。",
+    "NotYourTurn": "该 Token 只能在自己的回合自主飞行。",
+    "Paused": "游戏处于暂停状态。",
+    "Stale": "Token 已移动，请从新位置重新打开飞行规划器。",
+    "Busy": "Token 正在移动，请等待本次移动结束。",
+    "Blocked": "规划路径受到墙体或场景移动规则阻挡。",
+    "WrongLanding": "请将最后一个路径点放在此场景的降落标高。",
+    "NoPath": "请选择落点或调整目标高度。",
+    "Budget": "本次移动超过可用移动额度。",
+    "MoveRejected": "Foundry 未接受本次移动，请检查路径和当前额度。",
+    "GMOnly": "仅 GM 可修改此设置。",
+    "NoCombatTurn": "请选择一枚正在战斗中行动的 Token。",
+    "InvalidAmount": "请输入有限数值。",
+    "FlightLost": "{name} 在高度 {elevation} 失去飞行速度，请裁定是否坠落。"
+  }
+}
