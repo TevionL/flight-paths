@@ -1,0 +1,64 @@
+{
+  "id": "flight-paths",
+  "title": "Flight Paths · 飞行路径",
+  "description": "Plan three-dimensional flights, stop and resume at waypoints, and animate fantasy wings through a gothic Token HUD. Development build / 哥特飞行开发版。",
+  "version": "0.3.0",
+  "authors": [
+    {
+      "name": "TevionL",
+      "url": "https://github.com/TevionL"
+    }
+  ],
+  "url": "https://github.com/TevionL/flight-paths",
+  "readme": "https://github.com/TevionL/flight-paths/tree/dev/gothic-flight#readme",
+  "bugs": "https://github.com/TevionL/flight-paths/issues",
+  "manifest": "https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-flight/module.json",
+  "download": "https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/flight-paths-0.3.0.zip",
+  "compatibility": {
+    "minimum": "13.351",
+    "verified": "13.351",
+    "maximum": "13"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.3.3",
+          "verified": "5.3.3",
+          "maximum": "5.3.3"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/flight.css",
+    "styles/settings.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    },
+    {
+      "lang": "cn",
+      "name": "简体中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh",
+      "name": "简体中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh-CN",
+      "name": "简体中文",
+      "path": "lang/cn.json"
+    }
+  ]
+}
