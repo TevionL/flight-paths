@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 108" width="460" height="108" fill="none">
+ <defs>
+  <radialGradient id="dusk" cx="72%" cy="66%" r="71%"><stop stop-color="#a83830"/><stop offset=".38" stop-color="#501621"/><stop offset=".8" stop-color="#1e1017"/><stop offset="1" stop-color="#100e13"/></radialGradient>
+  <linearGradient id="veil"><stop stop-color="#100d12"/><stop offset=".4" stop-color="#120d15" stop-opacity=".86"/><stop offset=".62" stop-color="#170b12" stop-opacity="0"/><stop offset=".91" stop-color="#100b12" stop-opacity="0"/><stop offset="1" stop-color="#100d12" stop-opacity=".77"/></linearGradient>
+  <linearGradient id="fog" x2="0" y2="1"><stop stop-color="#381e27" stop-opacity="0"/><stop offset=".5" stop-color="#140e15" stop-opacity=".55"/><stop offset="1" stop-color="#100e12"/></linearGradient>
+  <radialGradient id="moon" cx="42%" cy="33%" r="70%"><stop stop-color="#ffd298"/><stop offset=".55" stop-color="#e37852"/><stop offset=".87" stop-color="#b6332b"/><stop offset="1" stop-color="#852624"/></radialGradient>
+  <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" stitchTiles="stitch" seed="14"/></filter>
+  <filter id="mist" x="-5%" y="-20%" width="110%" height="150%"><feTurbulence type="fractalNoise" baseFrequency=".018 .13" numOctaves="4" seed="81" result="dust"/><feDisplacementMap in="SourceGraphic" in2="dust" scale="26"/><feGaussianBlur stdDeviation="1.1"/></filter>
+  <path id="bat" d="M0 1 Q-5 -5 -13 -3 Q-9 -2 -8 2 Q-4 0 -3 4 L0 6 L3 4 Q4 0 8 2 Q9 -2 13 -3 Q5 -5 0 1Z" fill="#170f16"/>
+  <g id="spire" fill="#140f17">
+   <path d="M-10 86V42L-12 40H-10L-8 29L-7 38H-5L-4 28L-2 24L0 1L2 24L4 28L5 38H7L8 29L10 40H12L10 42V86Z"/>
+   <path d="M0 -2V10 M-2 2H2" stroke="#140f17" stroke-width="1"/>
+   <path fill="#b85539" d="M-6 53V45L-5 43L-4 45V53ZM-1 53V45L0 43L1 45V53ZM4 53V45L5 43L6 45V53Z"/>
+  </g>
+  <g id="tree" stroke="#0e0c12" stroke-linecap="round">
+   <path stroke-width="2.3" d="M0 92L-3 56L2 42L-3 17M-2 62L-16 45L-17 28M0 49L13 35L15 18"/>
+   <path stroke-width=".9" d="M-16 44L-27 36L-36 19M-29 32L-41 29M-22 41L-36 37M-17 38L-24 17L-32 11M-21 27L-20 14M1 39L-12 27L-11 14M-12 29L-18 21M-2 24L-9 12L-8 2M-3 19L3 11M13 34L21 28L26 16M14 23L9 17L11 6M-2 59L12 53L27 43"/>
+  </g>
+ </defs>
+ <path fill="url(#dusk)" d="M0 0H460V108H0Z"/>
+ <circle cx="330" cy="51" r="39" stroke="#b3754a" stroke-opacity=".49" stroke-width=".6"/>
+ <circle cx="330" cy="51" r="35" stroke="#d39761" stroke-opacity=".24" stroke-width="3"/>
+ <circle cx="330" cy="51" r="31" fill="url(#moon)"/>
+ <g fill="#c97f64" filter="url(#mist)" opacity=".33"><path d="M221 40Q304 27 379 42L290 41ZM185 54Q302 43 406 57L275 56ZM305 21L421 14L408 25Z"/></g>
+ <path d="M135 85L213 65L224 71L244 58L258 65L265 61L291 71L308 61L318 68L374 48L382 58L428 31L460 47V108H135Z" fill="#371525"/>
+ <g opacity=".73"><use href="#spire" transform="translate(259 38) scale(.68)"/><use href="#spire" transform="translate(243 48) scale(.48)"/><use href="#spire" transform="translate(399 13) scale(.95)"/></g>
+ <path d="M171 81L222 71L253 83L301 76L323 62L345 62L370 51L403 73L446 46L460 74V108H171Z" fill="#140f17"/>
+ <path d="M308 79L317 60H337V80M338 74V49L347 38L356 49V76M357 75V51L366 41L375 51V73" fill="#140f17"/>
+ <use href="#spire" transform="translate(335 26) scale(.72)"/><use href="#spire" transform="translate(355 4) scale(.95)"/><use href="#spire" transform="translate(374 22) scale(.78)"/><use href="#spire" transform="translate(321 43) scale(.44)"/>
+ <g stroke="#ecaa63" stroke-width="1.2" opacity=".7"><path d="M345 57V62 M348 55V61M350 56V63M364 53V60M366 54V60M328 70V75M333 68V75"/></g>
+ <g opacity=".45" filter="url(#mist)" fill="#c2634d"><path d="M178 64L300 68L394 79L452 70L398 88L278 78L172 79Z"/></g>
+ <use href="#tree" transform="translate(420 -4) scale(1.4)"/><use href="#tree" transform="translate(202 24) scale(-.9 .95)"/>
+ <g stroke="#0b0a0e" stroke-width="2"><path d="M272 78L274 92M268 82L276 81M389 68L385 88M382 73L394 75M404 61V78M400 65H408"/></g>
+ <path d="M148 79L207 66L242 86L263 82L282 89L311 85L360 92L395 74L460 61V108H148Z" fill="#0e0c11"/>
+ <use href="#bat" transform="translate(305 37) rotate(-12) scale(.67)"/><use href="#bat" transform="translate(289 23) rotate(18) scale(.38)"/><use href="#bat" transform="translate(313 19) rotate(14) scale(.25)"/><use href="#bat" transform="translate(280 42) rotate(30) scale(.46)"/>
+ <rect width="460" height="108" fill="url(#veil)"/><rect y="70" width="460" height="38" fill="url(#fog)"/>
+ <rect width="460" height="108" opacity=".12" filter="url(#grain)" style="mix-blend-mode:screen"/>
+</svg>

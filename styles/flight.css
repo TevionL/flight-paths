@@ -1,297 +1,195 @@
-.flight-paths-hud-button {
-  color: #b6eee4;
-}
-
-canvas.flight-paths-picking {
-  cursor: crosshair !important;
-}
-
+/* Vespers: deliberately scoped so no Foundry windows inherit the planner's theme. */
+.flight-paths-hud-button i {color:#edca91;filter:drop-shadow(0 0 4px #7c111e)}
+canvas.flight-paths-picking {cursor:crosshair!important}
 .flight-paths-planner {
-  --flight-bg: #1b2228;
-  --flight-panel: #252f36;
-  --flight-line: #39474f;
-  --flight-text: #f0f5f4;
-  --flight-muted: #b2c3c8;
-  --flight-accent: #8fdecf;
-  position: fixed;
-  z-index: 100;
-  width: min(368px, calc(100vw - 24px));
-  max-height: min(585px, calc(100vh - 24px));
-  box-sizing: border-box;
-  overflow: auto;
-  padding: 14px;
-  border: 1px solid var(--flight-line);
-  border-radius: 12px;
-  background: var(--flight-bg);
-  color: var(--flight-text);
-  box-shadow: 0 12px 30px #0009;
-  font-size: 13px;
-  line-height: 1.35;
-  pointer-events: auto;
+  --gold:#d5ad73; --muted:#c5b4a5; --ivory:#f4e7d0; --line:#75563b;
+  --serif:Georgia,"Noto Serif SC","Noto Serif CJK SC","Songti SC",STZhongsong,SimSun,serif;
+  --sans:"Microsoft YaHei","PingFang SC","Noto Sans SC","Noto Sans CJK SC","Segoe UI",sans-serif;
+  font: normal max(13px,.875rem)/1.45 var(--sans);
+  color:var(--ivory); color-scheme:dark; font-variant-numeric:tabular-nums;
+  position:fixed; z-index:101; background:#100e12;
+  width:min(max(414px,28em),calc(100vw - 20px));
+  max-height:calc(100dvh - 20px); display:flex; flex-direction:column;
+  container:planner / inline-size;
+  box-sizing:border-box; overflow:hidden;
+  pointer-events:auto; touch-action:manipulation; user-select:none;
+  border:1px solid #af885b; border-radius:4px;
+  box-shadow:0 0 0 3px #100c0e,0 0 0 4px #805731aa,0 16px 48px 6px #000b;
 }
-
-.flight-paths-planner button,
-.flight-paths-planner input,
-.flight-paths-planner select {
-  min-height: 31px;
-  border: 1px solid var(--flight-line);
-  border-radius: 5px;
-  background: var(--flight-panel);
-  color: var(--flight-text);
-  line-height: 1.2;
+.flight-paths-planner *, .flight-paths-planner *::after, .flight-paths-planner *::before {box-sizing:border-box}
+/* A flight drag may end under the HUD. Keep the map interactive until release. */
+.flight-paths-planner.fp-dragging-route.fp-over-target {opacity:.22}
+.flight-paths-planner.fp-dragging-route,
+.flight-paths-planner.fp-dragging-route * {pointer-events:none!important}
+.flight-paths-planner [hidden] {display:none!important}
+.flight-paths-planner :is(button,input,select) {
+  font:inherit; margin:0; width:auto; height:auto; min-width:0; min-height:32px; padding:5px 8px;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; line-height:1.35;
+  border:1px solid #694d37; border-radius:3px; color:var(--ivory);
+  background:linear-gradient(180deg,#302328,#21191d);
+  box-shadow:inset 0 1px #f8dba411,0 2px 4px #0004;
+  outline:0; text-shadow:0 1px 2px #000; text-align:center;
+  overflow:visible; transition:background-color .1s,border-color .12s,color .1s; white-space:nowrap;
 }
-
-.flight-paths-planner button {
-  width: auto;
-  margin: 0;
-  padding: 4px 8px;
-  white-space: normal;
-  cursor: pointer;
+.flight-paths-planner :is(input,select){
+  width:100%; padding:4px; border-color:#735638; background:#100d10; color:#fff1d8; box-shadow:inset 0 3px 8px #0009;
+  font-variant-numeric:tabular-nums;
 }
-
-.flight-paths-planner button:disabled,
-.flight-paths-planner input:disabled,
-.flight-paths-planner select:disabled {
-  opacity: 0.5;
-  cursor: default;
+.flight-paths-planner select {color-scheme:dark; text-align:left; appearance:auto}
+.flight-paths-planner input[type=number] {appearance:textfield;user-select:text}
+.flight-paths-planner input::-webkit-inner-spin-button,.flight-paths-planner input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+.flight-paths-planner button {cursor:pointer}
+.flight-paths-planner button i {margin:0;color:var(--gold);font-size:.93em;flex:none}
+.flight-paths-planner button:enabled:is(:hover,[aria-pressed=true]) {
+  border-color:var(--gold); color:#ffebc7; text-shadow:0 1px 3px #18050b;
+  background:linear-gradient(#622231,#43151d);box-shadow:inset 0 1px 2px #ffe1ad22,0 0 9px #9a2c2940;
 }
-
-.flight-paths-planner :is(button, input, select):focus-visible {
-  outline: 2px solid var(--flight-accent);
-  outline-offset: 2px;
+.flight-paths-planner button:enabled:active {box-shadow:inset 0 2px 8px #0f0407}
+.flight-paths-planner :is(button,input,select):focus-visible {outline:2px solid #e6bd80;outline-offset:1px}
+.flight-paths-planner :is(button,input,select):disabled {opacity:.5;cursor:default}
+.flight-paths-planner .fp-icon {padding:4px;min-width:30px}
+.flight-paths-planner .fp-frame {position:absolute; inset:5px; z-index:3; border:1px solid #a4764357; pointer-events:none}
+.flight-paths-planner .fp-frame i {position:absolute;width:44px;height:44px;background:url(../assets/finial.svg) center/contain no-repeat;filter:drop-shadow(0 1px 2px #000)}
+.flight-paths-planner .fp-frame i:nth-child(1){left:-4px;top:-4px}
+.flight-paths-planner .fp-frame i:nth-child(2){right:-4px;top:-4px;transform:scaleX(-1)}
+.flight-paths-planner .fp-frame i:nth-child(3){left:-4px;bottom:-4px;transform:scaleY(-1)}
+.flight-paths-planner .fp-frame i:nth-child(4){right:-4px;bottom:-4px;transform:rotate(180deg)}
+.flight-paths-planner .flight-paths-heading {
+  position:relative;flex:none;cursor:move;touch-action:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 20px 12px 26px;min-height:95px;isolation:isolate;
+  background:#1b0d12 url(../assets/vespers.svg) center/cover no-repeat;
+  box-shadow:inset 0 -8px 17px #110d11b3;
 }
-
-.flight-paths-planner button:enabled:hover,
-.flight-paths-planner button[aria-pressed="true"] {
-  border-color: var(--flight-accent);
-  color: var(--flight-accent);
+.flight-paths-planner .flight-paths-heading::after{
+  position:absolute;bottom:0;left:9px;right:9px;content:"";height:1px;
+  background:linear-gradient(90deg,transparent,#b28b56 30%,#efd3a0 50%,#b28b56 70%,transparent)
 }
-
-.flight-paths-planner :is(input, select) {
-  margin: 0;
-  padding: 4px 6px;
+.flight-paths-heading .fp-title{max-width:65%;min-width:0}
+.flight-paths-planner .flight-paths-heading h2{
+  font:700 1.78em/1.28 var(--serif);color:#fbeac9;letter-spacing:.095em;padding:0;margin:0;border:none;
+  text-shadow:0 2px 3px #090406,0 0 12px #da473a44;white-space:nowrap
 }
-
-.flight-paths-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 12px;
+.flight-paths-planner .fp-subtitle{margin-top:5px;display:flex;align-items:center;gap:9px;line-height:1.35;font-size:.95em;text-shadow:0 1px 4px #000;color:#e6ceae}
+.flight-paths-planner .flight-paths-token-name {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.flight-paths-planner .fp-air{white-space:nowrap;color:#f1c98c;font-size:.92em}
+.flight-paths-planner .fp-air::before{content:"";width:5px;height:5px;display:inline-block;margin:0 8px 2px 0;transform:rotate(45deg);background:#bc8154}
+.flight-paths-planner [data-flight-action=close]{border-radius:50%;background:#120e13b3;min-height:26px;min-width:26px;align-self:start;border-color:#b88c5a9c}
+.flight-paths-planner .fp-body{
+  padding:16px 21px 20px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#664537 #171215;
+  background:radial-gradient(ellipse at 50% -20%,#44212955,transparent 62%),
+    repeating-linear-gradient(119deg,#fff2e403 0 1px,transparent 1px 4px),
+    linear-gradient(90deg,#100e11,#1d161b 46%,#110f13);
 }
-
-.flight-paths-heading h2 {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--flight-text);
-  font-size: 17px;
-  font-weight: 650;
-  line-height: 1.3;
+.flight-paths-planner .fp-levels{
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(8.6em,1.63fr) auto;align-items:end;
+  color:var(--muted);gap:9px;
 }
-
-.flight-paths-token-name,
-.flight-paths-elevations span,
-.flight-paths-summary dt,
-.flight-paths-status {
-  color: var(--flight-muted);
+.flight-paths-planner .fp-levels :is(.fp-from,.fp-target){display:grid;gap:6px;min-width:0}
+.flight-paths-planner .fp-from span,.flight-paths-planner .fp-target label {font-size:.93em;line-height:1.4;white-space:nowrap}
+.flight-paths-planner .fp-from strong {display:flex;align-items:center;font:700 1.42em/1.25 var(--serif);min-height:36px;color:#f9edd7;overflow-wrap:anywhere;letter-spacing:.01em}
+.flight-paths-planner .fp-target label{display:flex;justify-content:space-between;align-items:center;gap:4px;color:#e3cba4}
+.flight-paths-planner [data-delta]{font:inherit;font-size:.92em;color:#e7bf82;white-space:normal;overflow-wrap:anywhere}
+.flight-paths-planner .fp-arrows{color:#99724e;height:36px;display:grid;align-items:center;font-size:.78em}
+.flight-paths-planner .fp-adjust{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:4px}
+.flight-paths-planner .fp-adjust :is(button,input),.flight-paths-planner .fp-land button {min-height:36px}
+.flight-paths-planner .fp-adjust input {font:600 1.2em/1 var(--serif)}
+.flight-paths-planner .fp-land{display:flex}
+.flight-paths-planner .fp-land button:first-child{border-radius:3px 0 0 3px;padding-inline:9px}
+.flight-paths-planner .fp-land button:last-child{border-radius:0 3px 3px 0;min-width:24px;border-left:none;font-size:.76em}
+.flight-paths-planner .flight-paths-tools {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12.45em),1fr));gap:7px;margin-top:15px;
 }
-
-.flight-paths-icon-button {
-  flex: 0 0 auto;
-  min-width: 31px;
-  min-height: 31px;
+.flight-paths-planner .flight-paths-route-button{
+  width:100%;padding:8px 5px;min-height:39px;white-space:nowrap;font-size:.945em;gap:7px;
+  border-color:#966c47;box-shadow:inset 0 0 0 2px #130d1180,inset 0 2px 3px #fae2a61a;
+  background:linear-gradient(#38272a,#22191c);
 }
-
-.flight-paths-elevations {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 8px;
-  row-gap: 5px;
-  align-items: center;
+.flight-paths-planner .flight-paths-route-button i{color:#e4bd7c}
+.flight-paths-planner .fp-itinerary{
+  display:flex;align-items:center;gap:7px;margin-top:11px;color:var(--muted);font-size:.91em
 }
-
-.flight-paths-elevations > div:first-child {
-  display: grid;
-  grid-row: span 2;
-  gap: 2px;
-  align-self: stretch;
+.flight-paths-planner .fp-points{display:flex;align-items:center;gap:6px;flex:1;min-width:36px;overflow-x:auto;scrollbar-width:thin;padding:2px;position:relative}
+.flight-paths-planner :is(.fp-from strong,.fp-adjust input,.flight-paths-summary dd,.fp-points button){font-variant-numeric:lining-nums tabular-nums}
+.flight-paths-planner .fp-points button{min-height:27px;min-width:27px;border-radius:50%;font:600 1.04em/1 Georgia,serif;padding:3px 5px;flex:none}
+.flight-paths-planner .fp-points.fp-single{flex:none;min-width:31px}
+.flight-paths-planner .fp-distance{flex:1;font-size:.96em;color:#dac0a0;overflow-wrap:anywhere;text-align:center}
+.flight-paths-planner .fp-profile{border:1px solid #61422f;margin-top:8px;padding:8px 10px 0;background:#100b0fc4}
+.flight-paths-planner .fp-profile svg{display:block;width:100%;height:auto}
+.flight-paths-planner .fp-itinerary .fp-stop{min-height:28px;font-size:.98em}
+.flight-paths-planner .fp-itinerary .fp-icon{min-width:26px;min-height:27px;background:none;border:none;box-shadow:none}
+.flight-paths-planner .fp-budget{
+  margin:13px 0 0;padding:12px 0 6px;border-top:1px solid #735239a6;position:relative;
 }
-
-.flight-paths-elevations strong {
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
+.flight-paths-planner .fp-budget::before{
+  content:"";position:absolute;top:-4px;left:calc(50% - 3.5px);width:7px;height:7px;
+  background:#9d2931;border:1px solid #c79658;box-shadow:0 0 0 3px #191217;transform:rotate(45deg)
 }
-
-.flight-paths-elevations label {
-  display: flex;
-  justify-content: space-between;
-  gap: 5px;
-  font-size: 12px;
+.flight-paths-planner .flight-paths-summary {margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;line-height:1.4}
+.flight-paths-planner .flight-paths-summary div+div {border-left:1px solid #95683f61}
+.flight-paths-planner .flight-paths-summary dt{font-size:.88em;color:var(--muted);font-weight:400}
+.flight-paths-planner .flight-paths-summary dd{font:600 1.29em/1.4 var(--serif);margin:2px 0 0;overflow-wrap:anywhere}
+.flight-paths-planner [data-remaining]{color:#f4cb87}
+.flight-paths-planner.fp-over :is([data-remaining],[data-rem-title]){color:#ff9489}
+.flight-paths-planner .fp-track{height:5px;display:flex;overflow:hidden;margin:10px 0 8px;background:#50312b;border-radius:1px;box-shadow:0 0 0 1px #91704a5e,0 0 0 3px #0c0b0e}
+.flight-paths-planner [data-out]{flex:none;background:#846f65}
+.flight-paths-planner [data-use]{flex:none;background:linear-gradient(90deg,#a87a45,#efc580)}
+.flight-paths-planner.fp-over [data-use]{background:#d54c49}
+.flight-paths-planner .fp-caption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 5px;font-size:.82em;color:#c8b49b}
+.flight-paths-planner .flight-paths-status{font-size:.91em;color:#decebf;min-height:1.55em;line-height:1.55;margin:2px 0 7px;overflow-wrap:anywhere}
+.flight-paths-planner .flight-paths-status[data-state=blocked]{color:#ffa694}
+.flight-paths-planner .flight-paths-utilities{display:flex;align-items:center;flex-wrap:wrap;gap:3px;padding:5px 0 10px;border-top:1px solid #75563b66}
+.flight-paths-planner .flight-paths-utilities button{box-shadow:none;background:none;color:#ead6bb;font-size:.93em;border-color:transparent;padding-inline:6px}
+.flight-paths-planner .fp-spacer{flex:1}
+.flight-paths-planner .flight-paths-primary{
+  position:relative;width:100%;border:1px solid #c49158;color:#fff1d0;
+  background:radial-gradient(ellipse at center,#a22b35 0,#781525 47%,#420e1a 100%);
+  box-shadow:inset 0 0 0 2px #2d0b14,inset 0 0 0 3px #ebc19d40,inset 0 0 17px #1f030d99,0 3px 8px #0009;
+  min-height:43px;font:700 1.18em/1.4 var(--serif);letter-spacing:.17em;text-indent:.17em;text-shadow:0 2px 2px #22080f;
 }
-
-.flight-paths-elevations [data-delta] {
-  color: var(--flight-accent);
-  font-variant-numeric: tabular-nums;
+.flight-paths-planner .flight-paths-primary::before,.flight-paths-planner .flight-paths-primary::after {
+  content:"";height:8px;width:42px;opacity:.9;background:#d1a262;clip-path:polygon(0 44%,70% 40%,82% 0,100% 50%,82% 100%,70% 60%,0 55%);margin-inline:8px
 }
-
-.flight-paths-height-input {
-  display: grid;
-  grid-template-columns: 31px minmax(40px, 64px) 31px;
-  gap: 4px;
+.flight-paths-planner .flight-paths-primary::after{transform:scaleX(-1)}
+.flight-paths-planner .flight-paths-primary:enabled:hover{background:radial-gradient(ellipse at center,#c44043,#661426);box-shadow:inset 0 0 0 2px #47121a,0 0 16px #ad1f3a65}
+.flight-paths-planner .fp-subpanel{border:1px solid #795334a1;background:#0f0b0eb0;padding:10px;display:grid;gap:8px;margin:9px 0;font-size:.93em;border-radius:3px}
+.flight-paths-planner .fp-subpanel label{display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+.flight-paths-planner .fp-subpanel :is(p,small),.flight-paths-planner [data-trim] small{color:var(--muted);font-size:.93em;margin:0}
+.flight-paths-planner :is(.fp-pair,[data-trim]){display:flex;align-items:center;justify-content:space-between;gap:8px}
+.flight-paths-planner [data-trim]{font-size:.91em;margin:4px 0 10px}
+.flight-paths-planner .fp-grants{display:flex;gap:7px;align-items:end;flex-wrap:wrap}
+.flight-paths-planner .fp-grants label{display:grid;flex:1;min-width:60px}
+.flight-paths-planner .fp-subpanel input{min-width:48px}
+@container planner (max-width: 26em) {
+  .flight-paths-planner .fp-body{padding:13px 16px 18px}
+  .flight-paths-planner .flight-paths-heading {min-height:83px;padding:16px 16px 12px 20px;background-position:60% center}
+  .flight-paths-planner .fp-levels{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:6px}
+  .flight-paths-planner .fp-arrows{display:none}
+  .flight-paths-planner .fp-land{grid-column:1/-1}
+  .flight-paths-planner .fp-land button:first-child{flex:1}
+  .flight-paths-planner .fp-pair{flex-wrap:wrap}
+  .flight-paths-planner .fp-itinerary{gap:4px}
+  .flight-paths-planner [data-focus]{display:none}
+  .flight-paths-planner .flight-paths-utilities button{padding-inline:4px;gap:4px;font-size:.9em}
+  .flight-paths-planner .flight-paths-utilities button:not(.fp-icon) i{display:none}
+  .flight-paths-planner .fp-distance{font-size:.91em;line-height:1.4}
+  .flight-paths-planner .fp-itinerary .fp-stop{padding-inline:5px}
+  .flight-paths-planner .fp-itinerary .fp-stop i{display:none}
+  .flight-paths-planner .fp-itinerary{flex-wrap:wrap}
+  .flight-paths-planner .fp-subtitle{font-size:.86em;gap:5px}
+  .flight-paths-planner .flight-paths-heading h2{font-size:1.48em}
+  .flight-paths-planner .flight-paths-tools .flight-paths-route-button{font-size:min(.945em,6cqi)}
+  .flight-paths-planner .fp-from span,.flight-paths-planner .fp-target label{white-space:normal}
+  .flight-paths-planner .fp-land button{min-height:30px}
+  .flight-paths-planner .fp-itinerary .fp-points:not(.fp-single){min-width:64px}
+  .flight-paths-planner .fp-track{margin-top:6px}
+  .flight-paths-planner .flight-paths-summary dt{font-size:.83em}
+  .flight-paths-planner .fp-target .fp-adjust{grid-template-columns:28px minmax(0,1fr) 28px}
+  .flight-paths-planner .fp-grants label{min-width:70px}
+  .flight-paths-planner .fp-target label{flex-wrap:wrap}
+  .flight-paths-planner .flight-paths-tools{grid-template-columns:1fr;margin-top:9px}
 }
-
-.flight-paths-height-input input {
-  width: 100%;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  appearance: textfield;
+@media(max-height:560px){
+  .flight-paths-planner .flight-paths-heading{min-height:68px;padding-block:10px;background-position:center 32%}
+  .flight-paths-planner .flight-paths-heading h2{font-size:1.45em}
 }
-
-.flight-paths-height-input input::-webkit-inner-spin-button,
-.flight-paths-height-input input::-webkit-outer-spin-button {
-  margin: 0;
-  -webkit-appearance: none;
-}
-
-.flight-paths-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.flight-paths-tools {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.flight-paths-planner .flight-paths-route-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 35px;
-  min-width: 0;
-  padding: 6px 8px;
-  border-radius: 7px;
-  box-shadow: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.flight-paths-route-button i {
-  flex: none;
-  inline-size: 1em;
-  color: var(--flight-accent);
-  font-size: 12px;
-  text-align: center;
-}
-
-.flight-paths-planner .flight-paths-route-button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--flight-accent) 12%, var(--flight-panel));
-  border-color: var(--flight-accent);
-  box-shadow: none;
-}
-
-.flight-paths-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  margin: 11px 0 0;
-  padding: 8px 0;
-  border-block: 1px solid var(--flight-line);
-}
-
-.flight-paths-summary div {
-  min-width: 0;
-}
-
-.flight-paths-summary dt {
-  font-size: 11px;
-}
-
-.flight-paths-summary dd {
-  overflow-wrap: anywhere;
-  margin: 2px 0 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.flight-paths-status {
-  min-height: 19px;
-  margin: 7px 0 4px;
-  font-size: 12px;
-}
-
-.flight-paths-status[data-state="blocked"] {
-  color: #ffae9e;
-}
-
-.flight-paths-waypoints {
-  list-style: none;
-  max-height: 121px;
-  overflow: auto;
-  margin: 10px 0 0;
-  padding: 0;
-}
-
-.flight-paths-waypoints li,
-.flight-paths-waypoints label {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.flight-paths-waypoints li + li {
-  margin-top: 4px;
-}
-
-.flight-paths-waypoints label {
-  flex: 1 1 auto;
-}
-
-.flight-paths-waypoints input {
-  width: 63px;
-  font-variant-numeric: tabular-nums;
-}
-
-.flight-paths-utilities {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.flight-paths-planner .flight-paths-land-button {
-  margin-inline-start: auto;
-  min-width: 58px;
-}
-
-.flight-paths-actions {
-  justify-content: space-between;
-}
-
-.flight-paths-actions .flight-paths-quiet {
-  background: transparent;
-}
-
-.flight-paths-actions .flight-paths-primary {
-  min-width: 84px;
-  background: var(--flight-accent);
-  border-color: var(--flight-accent);
-  color: #102824;
-  font-weight: 650;
-}
-
-.flight-paths-actions .flight-paths-primary:enabled:hover {
-  background: #b6f5e8;
-  color: #102824;
-}
-

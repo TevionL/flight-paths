@@ -1,519 +1,526 @@
-const COPY = {
-  en: {
-    title: "Flight plan", close: "Close flight plan", current: "Current elevation",
-    target: "Destination elevation", rise: "Raise by one grid step", lower: "Lower by one grid step",
-    elevation: "Elevation", targetPick: "Set/move destination", pickHint: "Set or move the current destination on the map.",
-    picking: "Click or drag on the map to move the current destination.",
-    add: "Add next destination", addHint: "Keep the current destination on the route, then set the next destination.",
-    pickingNext: "The route now passes through the previous destination. Pick a new position or change the elevation.",
-    remove: "Remove via point", waypoint: "Via point", land: "Land", landing: "Ground elevation selected.",
-    ready: "Set the destination elevation or choose a location on the map.", cost: "This move", spent: "Used this turn",
-    remaining: "After move", confirm: "Fly", moving: "Moving…", invalid: "Enter a valid elevation.",
-    unavailable: "Flight is currently unavailable.", failed: "Movement was not completed.",
-    replan: "Reset route", stale: "The token has moved. Reset the route to use its current position.",
-    wings: "Wing appearance", wingsFailed: "Could not open wing appearance.", moveTitle: "Flight planning",
-    dragScreen: "Drag the large ring on the map to move the current destination."
-  },
-  zh: {
-    title: "飞行计划", close: "关闭飞行面板", current: "当前高度",
-    target: "目的地高度", rise: "升高一格", lower: "下降一格",
-    elevation: "高度", targetPick: "设置/调整目标地点", pickHint: "在地图上设置或移动当前目标地点。",
-    picking: "在地图上点击或拖动，设置目标地点。",
-    add: "添加下一个目的地", addHint: "飞行路线会经过当前目的地。接着设置下一个目的地。",
-    pickingNext: "已保留上一目的地。请在地图上选下一目的地，或调整高度。",
-    remove: "移除沿途位置", waypoint: "沿途位置", land: "降落", landing: "已选择场景地面高度。",
-    ready: "设置目的地高度，或在地图上选择位置。", cost: "本次消耗", spent: "本回合已用",
-    remaining: "移动后剩余", confirm: "飞行", moving: "移动中…", invalid: "请输入有效高度。",
-    unavailable: "当前无法飞行。", failed: "本次移动未完成。",
-    replan: "重置路线", stale: "Token 位置已变化。请重置路线，以当前位置为起点。",
-    wings: "翅膀外观", wingsFailed: "无法打开翅膀外观设置。", moveTitle: "规划飞行",
-    dragScreen: "拖动地图上的大圆圈可调整目标地点。"
-  }
-};
+import {RouteDraft, equal, copyPosition, closestSegment, pointAt, reachablePrefix, radiusAt} from "./route-model.mjs";
+import {renderProfile} from "./height-profile.mjs";
+import {plannerLabels, markup} from "./planner-view.mjs";
+import {createRouteOverlay} from "./route-overlay.mjs";
 
-const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const format=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
+const readPosition=token=>copyPosition(token.document._source ?? token.document);
+const preference=key=>game.settings.get("flight-paths",key);
+const clamp=(value,lo,hi)=>Math.max(lo,Math.min(value,hi));
+const endEvent=e=>{e.preventDefault();e.stopImmediatePropagation();};
+const rectOf=p=>p.getBoundingClientRect();
+const canEditHere=target=>target instanceof Element && target.closest("input,select,textarea,[contenteditable=true],.application,dialog");
+const msg=(s,n)=>s.replace("#",String(n));
 
-function copy() {
-  return /^(zh|cn|tw)(?:$|[-_])/i.test(game.i18n.lang) ? COPY.zh : COPY.en;
-}
-
-function position(token) {
-  const { x, y, elevation } = token.document._source ?? token.document;
-  return { x, y, elevation };
-}
-
-function samePoint(a, b) {
-  return a.x === b.x && a.y === b.y && a.elevation === b.elevation;
-}
-
-function pathFrom(start, waypoints, destination, land) {
-  const path = [];
-  let previous = start;
-  for (const point of [...waypoints, destination]) {
-    if (samePoint(previous, point)) continue;
-    path.push({ ...point });
-    previous = point;
-  }
-  if (!path.length && land) path.push({ ...destination });
-  return path;
-}
-
-function makeButton(key, label, className = "", icon = "") {
-  const content = icon ? `<i class="fa-solid ${icon}" aria-hidden="true"></i><span>${label}</span>` : label;
-  return `<button type="button" data-flight-action="${key}" class="${className}">${content}</button>`;
-}
-
-function plannerMarkup(t, canConfigureWings) {
-  return `
-    <header class="flight-paths-heading">
-      <div>
-        <h2 id="flight-paths-planner-title">${t.title}</h2>
-        <span class="flight-paths-token-name" data-token-name></span>
-      </div>
-      <button type="button" data-flight-action="close" class="flight-paths-icon-button" aria-label="${t.close}">
-        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-      </button>
-    </header>
-    <div class="flight-paths-elevations">
-      <div><span>${t.current}</span><strong data-current></strong></div>
-      <label for="flight-paths-elevation">${t.target}<span data-delta></span></label>
-      <div class="flight-paths-height-input">
-        <button type="button" data-flight-action="lower" aria-label="${t.lower}" title="${t.lower}">−</button>
-        <input id="flight-paths-elevation" name="flight-elevation" type="number" step="any" inputmode="decimal">
-        <button type="button" data-flight-action="rise" aria-label="${t.rise}" title="${t.rise}">+</button>
-      </div>
-    </div>
-    <ol class="flight-paths-waypoints" data-waypoints hidden></ol>
-    <div class="flight-paths-tools">
-      ${makeButton("pick", t.targetPick, "flight-paths-route-button", "fa-location-crosshairs")}
-      ${makeButton("waypoint", t.add, "flight-paths-route-button", "fa-circle-plus")}
-    </div>
-    <dl class="flight-paths-summary">
-      <div><dt>${t.cost}</dt><dd data-cost></dd></div>
-      <div><dt>${t.spent}</dt><dd data-spent></dd></div>
-      <div><dt>${t.remaining}</dt><dd data-remaining></dd></div>
-    </dl>
-    <p class="flight-paths-status" data-status role="status" aria-live="polite"></p>
-    <div class="flight-paths-utilities">
-      ${canConfigureWings ? makeButton("wings", t.wings) : ""}
-      ${makeButton("land", t.land, "flight-paths-land-button")}
-    </div>
-    <footer class="flight-paths-actions">
-      ${makeButton("replan", t.replan, "flight-paths-quiet")}
-      ${makeButton("confirm", t.confirm, "flight-paths-primary")}
-    </footer>
-  `;
-}
-
-export function installPlanner({
-  canOpen, preview, commit, getGroundElevation = () => 0, configureWings
-}) {
-  let planner;
-
-  function close() {
-    if (!planner) return;
-    const state = planner;
-    planner = undefined;
-    state.abort.abort();
-    if (state.refreshFrame) cancelAnimationFrame(state.refreshFrame);
-    state.board?.classList.remove("flight-paths-picking");
-    if (!state.graphics.destroyed) state.graphics.destroy();
-    state.panel.remove();
+export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,configureWings,
+  getLandingSurfaces,canConfigureWings=()=>game.user.isGM,isAirborne=()=>false,
+  getFlightGrant,setFlightGrant,setTurnBonus,aerial}) {
+  let active;
+  // Private, short-lived drafts. Never stored in world flags or sent to other clients.
+  const continuations=new Map();
+  const keyOf=token=>token.document.uuid ?? token.document.id;
+  function close(){
+    const s=active;
+    if(!s) return;
+    active=null;
+    s.abort.abort();
+    if(s.frame) cancelAnimationFrame(s.frame);
+    s.resizer?.disconnect();
+    s.overlay.destroy();
+    s.panel.remove();
+    s.board?.classList.remove("flight-paths-picking");
   }
 
-  function open(token) {
-    if (!token?.document || !canOpen(token) || canvas.tokens.controlled.length > 1) return false;
-    if (planner?.busy) return false;
+  function open(token){
+    if(!token?.document || !canOpen(token) || canvas.tokens.controlled.length>1 || active?.busy) return false;
     close();
-    const t = copy();
-    const start = position(token);
-    const panel = document.createElement("section");
-    panel.className = "flight-paths-planner";
-    panel.setAttribute("role", "region");
-    panel.setAttribute("aria-labelledby", "flight-paths-planner-title");
-    const canConfigureWings = game.user.isGM && typeof configureWings === "function";
-    panel.innerHTML = plannerMarkup(t, canConfigureWings);
+    const t=plannerLabels(), panel=document.createElement("section"), board=document.getElementById("board");
+    const key=keyOf(token), start=readPosition(token), saved=continuations.get(key);
+    const resumable=saved && equal(start,saved.start);
+    if(!resumable) continuations.delete(key);
+    let draft=new RouteDraft(start,resumable ? saved.points : []);
+    panel.className="flight-paths-planner";
+    panel.setAttribute("role","region");
+    panel.setAttribute("aria-labelledby","flight-paths-planner-title");
+    panel.innerHTML=markup(t,{isGM:game.user.isGM,canEdit:canConfigureWings(token) && !!configureWings,aerial:!!aerial?.mountPlanner});
     document.body.append(panel);
-
-    const board = document.getElementById("board");
-    const graphics = new PIXI.Graphics();
-    graphics.eventMode = "none";
-    canvas.interface.addChild(graphics);
-    const state = {
-      token, start, panel, board, graphics, t, destination: { ...start }, waypoints: [],
-      land: false, abort: new AbortController(), dragId: null, picking: null, busy: false,
-      unit: canvas.scene.grid.units, elevationStep: Number(canvas.scene.grid.distance) || 1
-    };
-    planner = state;
-    const find = (selector) => panel.querySelector(selector);
-    const action = (id) => find('[data-flight-action="' + id + '"]');
-    const heightInput = find("#flight-paths-elevation");
-    const waypointsList = find("[data-waypoints]");
-    const status = find("[data-status]");
-    const interactive = [...panel.querySelectorAll("button, input")];
-    const signal = state.abort.signal;
-
-    find("[data-token-name]").textContent = token.document.name;
-    action("pick").title = t.pickHint;
-    action("pick").setAttribute("aria-pressed", "false");
-    action("waypoint").title = t.addHint;
-    heightInput.value = state.destination.elevation;
-
-    function measure(value) {
-      if (!Number.isFinite(value)) return "—";
-      const valueText = numberFormat.format(value);
-      return state.unit ? valueText + " " + state.unit : valueText;
+    const s=active={token,panel,board,abort:new AbortController(),overlay:createRouteOverlay(token),
+      busy:false,mode:null,drag:null,pin:null,resumed:!!resumable,notice:resumable?t.continued:""};
+    const {signal}=s.abort, unit=canvas.scene.grid.units || "", step=Number(canvas.scene.grid.distance)||1;
+    const find=k=>panel.querySelector(k);
+    const field=k=>find("[data-"+k+"]");
+    const act=k=>find('[data-flight-action="'+k+'"]');
+    const write=(k,v)=>{const el=field(k); if(el && el.textContent!==String(v)) el.textContent=v;};
+    const show=(el,on)=>{if(el)el.hidden=!on;};
+    const press=(id,yes)=>act(id)?.setAttribute("aria-pressed",String(!!yes));
+    function rename(k,v){
+      const b=act(k),label=b?.querySelector("span");
+      if(!b || label?.textContent===v) return;
+      if(label) label.textContent=v;
+      b.setAttribute("aria-label",v);b.title=v;
     }
+    const height=find("#flight-paths-elevation"), agl=field("agl"), surface=field("surface");
+    const measure=n=>Number.isFinite(n)?(format.format(n)+" "+unit).trim():"—";
+    const center=p=>canvas.clientCoordinatesFromCanvas(token.document.getCenterPoint(p));
+    const currentLevel=()=>Number(surface.value);
+    const inPreview=()=>draft.current && draft.index===draft.points.length-1;
+    const check=(points,land=false)=>preview(token,points.map(copyPosition),{start:draft.start,land});
+    const on=(host,type,fn,options={})=>host.addEventListener(type,fn,{...options,signal});
 
-    function centerOf(point) {
-      return token.document.getCenterPoint(point);
+    function fillSurfaces(){
+      const before=surface.value;
+      const levels=getLandingSurfaces?.(token,draft.current) ?? [{name:t.ground,elevation:getGroundElevation(token)}];
+      surface.replaceChildren(...levels.map(l=>new Option(l.name+"　"+measure(l.elevation),String(l.elevation))));
+      const previous=draft.current.land ? String(draft.current.elevation):before;
+      if([...surface.options].some(o=>o.value===previous)) surface.value=previous;
+      agl.value=Number((draft.current.elevation-currentLevel()).toFixed(4));
     }
-
-    function formatSummary(result) {
-      find("[data-current]").textContent = measure(position(token).elevation);
-      const delta = state.destination.elevation - state.start.elevation;
-      find("[data-delta]").textContent = delta > 0 ? "+" + measure(delta) : delta < 0 ? measure(delta) : "";
-      find("[data-cost]").textContent = measure(result.cost ?? result.distance ?? 0);
-      find("[data-spent]").textContent = measure(result.spent);
-      find("[data-remaining]").textContent = measure(result.remaining ?? result.available);
+    function syncInputs(){
+      height.value=draft.current.elevation;
+      agl.value=Number((draft.current.elevation-currentLevel()).toFixed(4));
+      s.typing=null;
     }
-
-    function positionPanel() {
-      const { x, y } = canvas.clientCoordinatesFromCanvas(centerOf(state.start));
-      const { width, height } = panel.getBoundingClientRect();
-      const margin = 12;
-      const right = Math.min(
-        window.innerWidth - margin,
-        document.getElementById("sidebar")?.getBoundingClientRect().left || window.innerWidth
-      );
-      const tryRight = x + 48;
-      const desiredX = tryRight + width <= right ? tryRight : x - width - 48;
-      panel.style.left = Math.round(Math.max(margin, Math.min(desiredX, window.innerWidth - width - margin))) + "px";
-      panel.style.top = Math.round(Math.max(margin, Math.min(y - 40, window.innerHeight - height - margin))) + "px";
+    function setMode(mode) {
+      s.mode=mode;
+      board?.classList.toggle("flight-paths-picking",!!mode);
+      press("pick",mode==="adjust");press("waypoint",mode==="next");
     }
-
-    function drawRoute(path, blocked) {
-      graphics.clear();
-      if (!path.length) return;
-      const color = blocked ? 0xef8579 : 0x6ee5d1;
-      const zoom = canvas.stage.scale.x || 1;
-      const scale = Math.max(0.3, zoom);
-      const centers = [state.start, ...path].map(centerOf);
-      const [startCenter, ...destinations] = centers;
-      graphics.lineStyle(3 / scale, color, 0.84);
-      graphics.moveTo(startCenter.x, startCenter.y);
-      for (const center of destinations) graphics.lineTo(center.x, center.y);
-      for (let index = 0; index < destinations.length; index += 1) {
-        const center = destinations[index];
-        const isLast = index === destinations.length - 1;
-        graphics.lineStyle((isLast ? 2.5 : 1.5) / scale, color, 0.97);
-        graphics.beginFill(color, isLast ? 0.20 : 0.48);
-        graphics.drawCircle(center.x, center.y, (isLast ? 12 : 6) / scale);
-        graphics.endFill();
-      }
+    function queue(){
+      if(active===s && !s.frame) s.frame=requestAnimationFrame(()=>{s.frame=null;refresh();});
     }
-
-    function renderWaypoints() {
-      waypointsList.replaceChildren();
-      waypointsList.hidden = !state.waypoints.length;
-      state.waypoints.forEach((point, index) => {
-        const row = document.createElement("li");
-        const label = document.createElement("label");
-        label.textContent = t.waypoint + " " + (index + 1);
-        const number = document.createElement("input");
-        number.type = "number";
-        number.step = "any";
-        number.inputMode = "decimal";
-        number.value = point.elevation;
-        number.setAttribute("aria-label", label.textContent + " · " + t.elevation);
-        number.disabled = state.busy;
-        number.addEventListener("input", () => {
-          if (!Number.isFinite(number.valueAsNumber)) {
-            queueRefresh();
-            return;
-          }
-          point.elevation = number.valueAsNumber;
-          state.failure = undefined;
-          queueRefresh();
-        });
-        number.addEventListener("blur", () => {
-          if (!Number.isFinite(number.valueAsNumber)) {
-            number.value = point.elevation;
-            queueRefresh();
-          }
-        });
-        label.append(number);
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "flight-paths-icon-button";
-        remove.setAttribute("aria-label", t.remove + " " + (index + 1));
-        remove.title = t.remove;
-        remove.textContent = "×";
-        remove.disabled = state.busy;
-        remove.addEventListener("click", () => {
-          state.waypoints.splice(index, 1);
-          state.failure = undefined;
-          renderWaypoints();
-          queueRefresh();
-        });
-        row.append(label, remove);
-        waypointsList.append(row);
-      });
+    function changed({sync=true,finish=true}={}){
+      s.notice="";
+      if(finish) setMode(null);
+      if(sync) syncInputs();
+      queue();
     }
-
-    function setPicking(mode) {
-      state.picking = mode;
-      board?.classList.toggle("flight-paths-picking", Boolean(mode));
-      action("pick").setAttribute("aria-pressed", String(mode === "adjust"));
-    }
-
-    function finishPicking() {
-      const last = state.waypoints.at(-1);
-      if (state.picking === "next" && last && samePoint(last, state.destination)) {
-        state.waypoints.pop();
-        renderWaypoints();
-      }
-      setPicking(null);
-    }
-
-    function queueRefresh() {
-      if (planner !== state || state.refreshFrame) return;
-      state.refreshFrame = requestAnimationFrame(refresh);
-    }
-
-    function refresh() {
-      state.refreshFrame = undefined;
-      if (planner !== state) return;
-      const path = pathFrom(state.start, state.waypoints, state.destination, state.land);
-      const stale = !samePoint(state.start, position(token));
-      const badHeight = !Number.isFinite(heightInput.valueAsNumber)
-        || [...waypointsList.querySelectorAll("input")].some((input) => !Number.isFinite(input.valueAsNumber));
-      const eligible = canOpen(token);
-      let result = state.busy ? state.lastResult || {} : {};
-      if (!stale && !badHeight && !state.busy && eligible) {
-        try {
-          result = preview(token, path, { start: state.start, land: state.land }) || {};
-        } catch (error) {
-          console.warn("flight-paths | Planner could not measure flight", error);
-          result = { blocked: true, reason: t.unavailable };
+    function movePanel(){
+      if(active!==s) return;
+      const {x,y}=center(draft.start), {width,height:h}=rectOf(panel), margin=10;
+      const offset=Math.min(155,Math.max(66,(token.w||canvas.scene.grid.size||80)*(canvas.stage?.scale?.x||1)*.94));
+      const edge=document.getElementById("sidebar")?.getBoundingClientRect().left || innerWidth;
+      let left=s.pin?.left ?? (x+width+offset<edge || x-width-offset<0?x+offset:x-width-offset);
+      // Pick an unobstructed side once. Never chase a moving opponent with the window.
+      const other=!s.pin && !s.anchor && s.aerial?.opponent?.();
+      if(other?.center) {
+        const target=canvas.clientCoordinatesFromCanvas(other.center);
+        const radius=t=>Math.max(36,(t.w||canvas.scene.grid.size||80)*(canvas.stage?.scale?.x||1)/2+9);
+        const pad=radius(other);
+        if(target.x+pad>left && target.x-pad<left+width) {
+          const before=Math.min(x-radius(token),target.x-pad)-width;
+          const after=Math.max(x+radius(token),target.x+pad);
+          left=[before,after].find(pos=>pos>=margin && pos+width<=edge-margin) ?? left;
         }
       }
-      state.lastResult = result;
-      const reason = stale ? t.stale : badHeight ? t.invalid
-        : state.failure || (eligible ? (path.length ? result.reason : "") : t.unavailable);
-      const blocked = stale || badHeight || result.blocked || !eligible;
-      formatSummary(result);
-      drawRoute(path, blocked);
-      status.textContent = state.busy ? t.moving : reason
-        || (state.picking === "next" ? t.pickingNext : state.picking ? t.picking
-          : state.land ? t.landing : path.length ? t.dragScreen : t.ready);
-      status.dataset.state = reason || (blocked && path.length) ? "blocked" : "";
-      for (const control of interactive) control.disabled = state.busy;
-      for (const control of waypointsList.querySelectorAll("input, button")) control.disabled = state.busy;
-      action("pick").disabled ||= !board || state.picking === "next";
-      action("waypoint").disabled ||= !board || badHeight || state.waypoints.length >= 24
-        || samePoint(state.waypoints.at(-1) || state.start, state.destination);
-      action("confirm").disabled ||= blocked || !path.length || state.picking;
-      action("confirm").textContent = state.busy ? t.moving : t.confirm;
-      panel.setAttribute("aria-busy", String(state.busy));
-      positionPanel();
+      const anchor=s.anchor??={left,top:y-h*.39};
+      if(!s.pin) left=anchor.left;
+      let top=s.pin?.top ?? anchor.top;
+      panel.style.left=Math.round(clamp(left,margin,innerWidth-width-margin))+"px";
+      panel.style.top=Math.round(clamp(top,margin,innerHeight-h-margin))+"px";
     }
-
-    function setElevation(elevation, { land = false, syncInput = true } = {}) {
-      state.destination.elevation = elevation;
-      if (syncInput) heightInput.value = elevation;
-      state.land = land;
-      state.failure = undefined;
-      const last = state.waypoints.at(-1);
-      if (state.picking === "next" && (!last || !samePoint(last, state.destination))) finishPicking();
-      queueRefresh();
+    // Keep a dropped marker visible. Respect a panel the user positioned manually.
+    function revealDestination(){
+      if(s.pin || !s.anchor) return;
+      const {width,height:h}=rectOf(panel), pad=36;
+      const edge=document.getElementById("sidebar")?.getBoundingClientRect().left || innerWidth;
+      const focus=center(draft.current), start=center(draft.start);
+      const covers=(left,top,p)=>p.x>=left-pad && p.x<=left+width+pad && p.y>=top-pad && p.y<=top+h+pad;
+      const {left,top}=rectOf(panel);
+      if(!covers(left,top,focus)) return;
+      const options=[Math.min(start.x,focus.x)-width-66,Math.max(start.x,focus.x)+66,10,edge-width-10];
+      const next=options.find(x=>x>=10 && x+width<=edge && !covers(x,top,focus) && !covers(x,top,start));
+      if(next!=null) s.anchor.left=next;
     }
-
-    function setDestinationFromPointer(event) {
-      const { x, y } = canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
-      const startCenter = centerOf(state.start);
-      const snapped = token.document.getSnappedPosition({
-        x: x - (startCenter.x - state.start.x),
-        y: y - (startCenter.y - state.start.y),
-        elevation: state.destination.elevation
+    function renderStops(){
+      const list=field("waypoints"), count=draft.points.length;
+      show(field("route"),!draft.empty || s.mode==="next");
+      const signature=draft.points.map(p=>p.stop?'p':p.land?'l':'.').join('')+'-'+draft.index;
+      if (list.dataset.last!==signature){
+        list.dataset.last=signature;
+        list.replaceChildren(...draft.points.map((p,i)=>{
+          const b=document.createElement("button");
+          b.type="button"; b.dataset.pointIndex=i;
+          b.setAttribute("aria-pressed",String(i===draft.index));
+          b.textContent=String(i+1)+(p.stop?" Ⅱ":"");
+          return b;
+        }));
+        const selected=list.children[draft.index];
+        if(selected) list.scrollLeft=selected.offsetLeft-list.offsetLeft-(list.clientWidth-selected.offsetWidth)/2;
+      }
+      [...list.children].forEach((b,i)=>{
+        const p=draft.points[i];
+        b.title=t.point+" "+(i+1)+" · "+measure(p.elevation)+" · "+(p.stop?t.stop:i<count-1?t.flyby:p.land?t.land:t.end);
+        b.setAttribute("aria-label",b.title);
       });
-      state.destination.x = Math.round(snapped.x);
-      state.destination.y = Math.round(snapped.y);
-      state.failure = undefined;
-      queueRefresh();
+      write("focus",t.route);
+      show(act("stop"),!inPreview());
+      press("stop",draft.current.stop);
+      rename("stop",draft.current.stop?t.stopped:t.stop);
+      press("land",draft.current.land);
+      rename("land",draft.current.land?t.landed:t.land);
+    }
+    function refresh(){
+      if(active!==s) return;
+      const p=draft.current, stale=!equal(readPosition(token),draft.start);
+      const bad=!Number.isFinite(height.valueAsNumber) || (!field("levels").hidden && !Number.isFinite(agl.valueAsNumber));
+      const eligible=canOpen(token);
+      const stop=draft.stopAt, leg=draft.leg;
+      let all={},r={},radius=null,limit=null;
+      const origin=draft.points[draft.index-1] ?? draft.start;
+      const delta=p.elevation-origin.elevation;
+      const ratio=(canvas.scene.dimensions?.distancePixels || canvas.scene.grid.size/step);
+      const flat=Math.hypot(p.x-origin.x,p.y-origin.y)/ratio;
+      const single=draft.points.length===1;
+      const distance=t.flat+" "+measure(flat)+" · "+t.change+" "+(delta>0?"+":"")+measure(delta);
+      write("segment",distance);
+      show(field("segment"),single && !draft.empty);
+      field("waypoints").classList.toggle("fp-single",single);
+      if(draft.empty){show(field("section"),false);press("section",false);}
+      if(!field("section").hidden){
+        write("height-label",distance);
+        renderProfile(field("plot"),draft,ratio,currentLevel(),measure);
+      }
+      let error=stale?t.stale:bad?t.invalid:!eligible?t.failed:"";
+      if (!error && !s.busy) {
+        try{
+          all=check(draft.points,!!draft.final.land);
+          r=stop<0?all:check(leg.path,leg.land);
+          if(!draft.empty && draft.hasDuplicate) error=t.duplicate;
+          if((all.mode ?? preference("distanceMode"))!=="native" && Number.isFinite(all.available)){
+            const before=draft.index ? check(draft.points.slice(0,draft.index)).cost : 0;
+            radius=radiusAt(all.available-before,delta);
+          }
+          if(!error && r.budgetExceeded && !r.forecast && !s.drag && !s.mode) {
+            limit=reachablePrefix(draft.start,draft.points.slice(0,leg.path.length),q=>check(q));
+          }
+          s.last={r,all};
+        } catch(err){console.warn("flight-paths | preview",err);error=t.failed;}
+      } else if (s.busy && s.last) ({r,all}=s.last);
+      s.limit=limit;
+      const over=r.budgetExceeded;
+      const pending=["pending","paused"].includes(token.document.movement?.state);
+      const blocked=!!(error || r.blocked || draft.empty || s.busy || s.mode || s.drag || pending);
+      write("token-name",token.document.name ?? token.name);
+      write("state-name",isAirborne(token)?t.air:t.ground);
+      write("current",measure(readPosition(token).elevation));
+      write("delta",delta ? (delta>0?"+":"")+measure(delta) : "");
+      write("spent",measure(r.spent));write("cost",measure(r.cost));write("remaining",measure(over?Math.abs(r.remaining):r.remaining));
+      write("cost-title",stop<0 ? t.cost:t.nextCost);
+      write("rem-title",over?t.shortage:stop<0?t.remaining:t.nextRemaining);
+      panel.classList.toggle("fp-over",!!over);
+      const total=(r.available??0)+(r.spent??0);
+      field("out").style.width=clamp(total?100*r.spent/total:0,0,100)+"%";
+      field("use").style.width=clamp(total?100*r.cost/total:0,0,100)+"%";
+      write("policy",((r.mode??preference("distanceMode"))==="native"?t.native:t.euclidean)+" · "+measure(r.speed));
+      write("range",stop>=0?t.total+" "+measure(all.cost):radius!=null && preference("rangeOverlay") ? t.estimate+" "+measure(radius):"");
+      const planned=!!(s.mode||s.drag);
+      const instruction=s.mode==="next"?msg(t.adding,draft.points.length+(s.drag?0:1)):msg(t.edit,draft.index+1);
+      let status=error || (over?t.blocked+" "+measure(-r.remaining):!draft.empty && r.blocked && !r.forecast?r.reason:"");
+      if(!status && r.forecast) status=t.turn;
+      const problem=!!status && !r.forecast;
+      status=status || s.notice || (planned?instruction+" · "+t.place:
+        draft.empty?t.ready:stop>=0?msg(t.pauseHint,stop+1):
+          draft.current.land?surface.selectedOptions[0]?.textContent+" · "+t.land:
+            draft.points.length>1?msg(t.segment,draft.index+1)+" · "+t.drag:t.drag);
+      write("status",pending?t.waiting:s.busy?t.moving:status);
+      field("status").dataset.state=problem?"blocked":"";
+      show(field("trim"),!!limit);
+      renderStops();
+      const frozen=!!s.busy;
+      for(const c of panel.querySelectorAll(":is(button,input,select):not([data-aerial] *)")) c.disabled=frozen;
+      s.aerial?.setBusy(frozen);
+      act("close").disabled=false;
+      act("pick").disabled ||= !board;
+      act("waypoint").disabled ||= !board || bad || draft.empty || draft.hasDuplicate || draft.points.length>=64;
+      act("land").disabled ||= !inPreview() || s.mode==="next";
+      act("confirm").disabled=blocked;
+      act("undo").disabled ||= !draft.past.length;
+      rename("confirm",frozen?t.moving:stop>=0?t.toStop:s.resumed?t.resume:t.flight);
+      panel.setAttribute("aria-busy",String(frozen));
+      if (field("gm")){
+        const granted=getFlightGrant?.(token);
+        write("grant-note",granted?t.active+" · "+measure(granted.speed):"");
+        act("revoke").disabled ||= !granted;
+      }
+      const visible=eligible && !stale && !s.busy;
+      s.overlay.update({start:draft.start, points:visible && !draft.empty ? draft.points : [],
+        index:draft.index, blocked:!!(problem || all.budgetExceeded), origin, unit, stopAt:stop,
+        radius:visible && preference("rangeOverlay")?radius:null, limit:limit?.at(-1)??null});
+      movePanel();
     }
 
-    function pointerDown(event) {
-      if (state.busy || !event.isPrimary || event.button !== 0 || event.target !== board) return;
-      const hasDestination = !samePoint(state.start, state.destination) || state.waypoints.length;
-      const marker = canvas.clientCoordinatesFromCanvas(centerOf(state.destination));
-      const hitMarker = hasDestination && Math.hypot(marker.x - event.clientX, marker.y - event.clientY) <= 17;
-      if (!state.picking && !hitMarker) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      state.dragId = event.pointerId;
-      state.dragOffset = state.picking ? { x: 0, y: 0 } : {
-        x: marker.x - event.clientX, y: marker.y - event.clientY
-      };
-      if (state.picking) setDestinationFromPointer(event);
+    function editHeight(z, {input,land=false}={}){
+      if(!Number.isFinite(z)) return queue();
+      if(!input || s.typing!==input) draft.remember();
+      if(s.mode==="next") draft.insert(draft.points.length,draft.final);
+      draft.current.elevation=z;
+      draft.current.land=land;
+      s.typing=input;
+      if(input!==height) height.value=z;
+      if(input!==agl) agl.value=Number((z-currentLevel()).toFixed(4));
+      changed({sync:false,finish:s.mode!=="adjust"});
     }
-
-    function updatePointer(event) {
-      if (event.pointerId !== state.dragId) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.target !== board) return;
-      setDestinationFromPointer({
-        clientX: event.clientX + state.dragOffset.x,
-        clientY: event.clientY + state.dragOffset.y
+    function select(index){
+      if(!draft.points[index]) return;
+      draft.index=index;fillSurfaces();changed();
+    }
+    function previewAt(e){
+      const pos=canvas.canvasCoordinatesFromClient({x:e.clientX+s.drag.dx,y:e.clientY+s.drag.dy});
+      const c=token.document.getCenterPoint(draft.start);
+      const snapped=token.document.getSnappedPosition({
+        x:pos.x-c.x+draft.start.x, y:pos.y-c.y+draft.start.y, elevation:draft.current.elevation
       });
+      draft.current.x=Math.round(snapped.x);draft.current.y=Math.round(snapped.y);
+      const r=rectOf(panel);
+      panel.classList.toggle("fp-over-target",e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom);
+      s.notice="";queue();
     }
-
-    function endPointer(event) {
-      if (event.pointerId !== state.dragId) return;
-      if (event.type === "pointerup") updatePointer(event);
-      state.dragId = null;
-      finishPicking();
-      queueRefresh();
+    function beginDrag(e){
+      if (s.busy || s.drag || e.button!==0 || !e.isPrimary || e.target!==board) return;
+      const pointer={x:e.clientX,y:e.clientY},origin=center(draft.start);
+      const marks=draft.points.map(center);
+      const hit=(m,size=18)=>Math.hypot(m.x-pointer.x,m.y-pointer.y)<=size;
+      const idx=hit(marks[draft.index])?draft.index:marks.findIndex(m=>hit(m));
+      const segment=!s.mode && idx<0 ? closestSegment([origin,...marks],pointer):null;
+      const fromToken=hit(origin,Math.max(22,((token.w??60)*canvas.stage.scale.x)/2));
+      if(!s.mode && idx<0 && !segment && (!fromToken || !draft.empty)) return;
+      endEvent(e);
+      const before=draft.snapshot();
+      let dx=0,dy=0;
+      if (s.mode==="next") {
+        if(!draft.insert(draft.points.length,draft.final)) return;
+      } else if(!s.mode && idx>=0) {
+        draft.index=idx;dx=marks[idx].x-e.clientX;dy=marks[idx].y-e.clientY;
+      } else if(!s.mode && segment && !fromToken){
+        const {index,t:fraction}=segment;
+        const p=pointAt(draft.points[index-1]??draft.start,draft.points[index],fraction);
+        p.elevation=Number(p.elevation.toFixed(2));
+        if(!draft.insert(index,p)) {s.notice=t.cap;queue();return;}
+      } else if(!s.mode && fromToken) {
+        dx=origin.x-e.clientX;dy=origin.y-e.clientY;
+      }
+      s.drag={before,id:e.pointerId,dx,dy,fromToken:!s.mode&&fromToken&&idx<0,
+        x:e.clientX,y:e.clientY,quick:draft.points.length===1 && !draft.current.land};
+      panel.classList.add("fp-dragging-route");
+      fillSurfaces();syncInputs();
+      if(s.mode || segment) previewAt(e);
+      queue();
     }
-
-    async function confirm() {
-      if (state.busy || action("confirm").disabled) return;
-      const path = pathFrom(state.start, state.waypoints, state.destination, state.land);
-      state.busy = true;
-      state.failure = undefined;
-      queueRefresh();
+    function moving(e){
+      if(!s.drag || e.pointerId!==s.drag.id) return;
+      endEvent(e);
+      if(e.target===board) previewAt(e);
+    }
+    function abortGesture(){
+      if(s.drag) draft.restore(s.drag.before);
+      panel.classList.remove("fp-dragging-route","fp-over-target");
+      s.drag=null; changed();
+    }
+    function drop(e){
+      if(!s.drag || e.pointerId!==s.drag.id) return;
+      endEvent(e);
+      if(e.type==="pointercancel" || e.target!==board) return abortGesture();
+      const drag=s.drag;
+      const dragged=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>3;
+      if(drag.fromToken && !dragged) return abortGesture();
+      if(dragged || s.mode) previewAt(e);
+      panel.classList.remove("fp-dragging-route","fp-over-target");
+      s.drag=null;
+      const edited=JSON.stringify(draft.points)!==JSON.stringify(drag.before.points);
+      if(edited) draft.remember(drag.before);
+      changed();
+      if(edited) revealDestination();
+      // Re-enable confirmation at pointerup, including in throttled tabs.
+      if(s.frame){cancelAnimationFrame(s.frame);s.frame=null;}
+      refresh();
+      if(edited && dragged && drag.quick && preference("quickFly")) {
+        if(!act("confirm").disabled && !s.resumed) void confirm();
+      }
+    }
+    function continuation(points,notice){
+      const pos=readPosition(token);
+      draft=new RouteDraft(pos,points);
+      s.resumed=true;
+      continuations.set(key,{start:pos,points:draft.snapshot().points});
+      fillSurfaces();changed();s.notice=notice;
+    }
+    async function confirm(){
+      if(s.busy || s.drag || s.mode || active!==s) return;
+      refresh();
+      if(act("confirm").disabled) return;
+      const {path,land,rest}=draft.leg;
+      const initial=draft.start;
+      s.busy=true;s.notice="";refresh();
+      try{
+        const result=await commit(token,path,{start:copyPosition(initial),land});
+        if(active!==s) return;
+        const now=readPosition(token);
+        if(equal(now,path.at(-1)) && (result===true || result?.ok)){
+          continuations.delete(key);
+          if(rest.length) continuation(rest,t.continued);
+          else close();
+        } else if(!equal(now,initial) && !equal(now,path.at(-1))){
+          // Rebase only on this route. A teleport or other unrelated movement invalidates the draft.
+          let prev=initial;
+          for(let i=0;i<path.length;i++){
+            const next=path[i], scale=canvas.scene.grid.size/step;
+            const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.elevation-b.elevation)*scale);
+            if(dist(prev,now)+dist(now,next)-dist(prev,next)<.8){
+              const left=draft.points.slice(i+(equal(now,next)?1:0));
+              if(left.length) continuation(left,t.partial);
+              return;
+            }
+            prev=next;
+          }
+          s.notice=t.stale;
+        } else s.notice=result?.reason || t.failed;
+      }catch(error){
+        console.warn("flight-paths | submit",error);s.notice=error.message || t.failed;
+      }finally{s.busy=false;queue();}
+    }
+    const toggle=(node,id)=>{
+      node.hidden=!node.hidden;press(id,!node.hidden);queue();
+    };
+    const actions={
+      close, confirm,
+      pick(){s.notice="";setMode(s.mode==="adjust"?null:"adjust");queue();},
+      waypoint(){s.notice="";setMode(s.mode==="next"?null:"next");queue();},
+      rise(){editHeight((s.mode==="next"?draft.final:draft.current).elevation+step);},
+      lower(){editHeight((s.mode==="next"?draft.final:draft.current).elevation-step);},
+      remove(){draft.remember();draft.remove();changed();},
+      stop(){if(!inPreview()){draft.remember();draft.current.stop=!draft.current.stop;changed();}},
+      undo(){draft.undo();fillSurfaces();changed();},
+      replan(){draft=new RouteDraft(readPosition(token));s.resumed=false;continuations.delete(key);fillSurfaces();changed();},
+      trim(){
+        if(!s.limit) return;
+        draft.remember();draft.points=s.limit.map(p=>({...p}));draft.index=draft.points.length-1;
+        changed();s.notice=t.trimHint;
+      },
+      land(){
+        if(!inPreview()) return;
+        if(draft.current.land){draft.remember();draft.current.land=false;changed();return;}
+        if(surface.options.length>1 && field("levels").hidden) return actions.levels();
+        setMode(null);editHeight(currentLevel(),{land:true});
+      },
+      section(){toggle(field("section"),"section");},
+      levels(){toggle(field("levels"),"levels");syncInputs();},
+      align(){
+        const visible=[...(game.user.targets??[])].filter(a=>a!==token && a.visible && !a.isPreview && (!a.document.hidden || game.user.isGM));
+        if(visible.length!==1) {s.notice=t.aligned;queue();return;}
+        editHeight(readPosition(visible[0]).elevation);
+      },
+      wings(){setMode(null);queue();return configureWings(token);},
+      gm(){toggle(field("gm"),"gm");if(!field("gm").hidden)field("grant").value=getFlightGrant?.(token)?.speed ?? s.last?.r?.speed ?? 0;},
+      grant:()=>setFlightGrant(token,field("grant").valueAsNumber,{rounds:field("rounds").valueAsNumber}),
+      revoke:()=>setFlightGrant(token,null),
+      apply:()=>setTurnBonus(token,field("bonus").valueAsNumber)
+    };
+    on(panel,"click",async e=>{
+      const b=e.target.closest("button");
+      if(!b || b.disabled || s.drag) return;
+      if(b.hasAttribute("data-point-index")) return select(Number(b.dataset.pointIndex));
+      const id=b.dataset.flightAction;
       try {
-        const result = await commit(token, path, { start: { ...state.start }, land: state.land });
-        if (planner !== state) return;
-        if (result === true || result?.ok) {
-          close();
-          return;
-        }
-        state.failure = result?.reason || t.failed;
-      } catch (error) {
-        console.warn("flight-paths | Flight commit failed", error);
-        state.failure = t.failed;
-      } finally {
-        state.busy = false;
-        queueRefresh();
-      }
+        await actions[id]?.();
+        if(["grant","revoke","apply"].includes(id)) {s.notice=t.saved;queue();}
+      }catch(err){s.notice=err.message||t.failed;queue();}
+    });
+    for(const input of [height,agl]){
+      on(input,"input",()=>editHeight(input.valueAsNumber+(input===agl?currentLevel():0),{input}));
+      on(input,"blur",()=>{syncInputs();queue();});
     }
-
-    const actions = {
-      close,
-      pick: () => {
-        if (state.picking === "adjust") finishPicking();
-        else setPicking("adjust");
-        queueRefresh();
-      },
-      waypoint: () => {
-        state.waypoints.push({ ...state.destination });
-        renderWaypoints();
-        setPicking("next");
-        queueRefresh();
-      },
-      land: () => setElevation(Number(getGroundElevation(token)) || 0, { land: true }),
-      lower: () => setElevation(state.destination.elevation - state.elevationStep),
-      rise: () => setElevation(state.destination.elevation + state.elevationStep),
-      replan: () => {
-        state.start = position(token);
-        state.destination = { ...state.start };
-        state.waypoints = [];
-        state.land = false;
-        state.failure = undefined;
-        heightInput.value = state.destination.elevation;
-        setPicking(null);
-        renderWaypoints();
-        queueRefresh();
-      },
-      wings: async () => {
-        finishPicking();
-        queueRefresh();
-        try {
-          await configureWings(token);
-        } catch (error) {
-          console.warn("flight-paths | Wing appearance could not be opened", error);
-          state.failure = t.wingsFailed;
-          queueRefresh();
-        }
-      },
-      confirm
-    };
-    panel.addEventListener("click", (event) => {
-      const button = event.target.closest?.("[data-flight-action]");
-      if (!button || button.disabled) return;
-      actions[button.dataset.flightAction]?.();
-    }, { signal });
-    heightInput.addEventListener("input", () => {
-      if (Number.isFinite(heightInput.valueAsNumber)) setElevation(heightInput.valueAsNumber, { syncInput: false });
-      else queueRefresh();
-    }, { signal });
-    heightInput.addEventListener("blur", () => {
-      if (!Number.isFinite(heightInput.valueAsNumber)) {
-        heightInput.value = state.destination.elevation;
-        queueRefresh();
+    on(surface,"change",()=>{
+      if(draft.current.land) editHeight(currentLevel(),{land:true});
+      else syncInputs();
+      queue();
+    });
+    const heading=find(".flight-paths-heading");
+    on(heading,"pointerdown",e=>{
+      if(e.button!==0 || e.target.closest("button")) return;
+      const r=rectOf(panel);
+      s.handle={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top};
+      heading.setPointerCapture(e.pointerId);endEvent(e);
+    });
+    on(heading,"pointermove",e=>{
+      if(e.pointerId!==s.handle?.id)return;
+      s.pin={left:e.clientX-s.handle.dx,top:e.clientY-s.handle.dy};
+      movePanel();
+    });
+    on(heading,"lostpointercapture",()=>{s.handle=null;});
+    on(heading,"dblclick",()=>{s.pin=null;s.anchor=null;movePanel();});
+    on(document,"pointerdown",beginDrag,{capture:true});
+    on(document,"pointermove",moving,{capture:true});
+    on(document,"pointerup",drop,{capture:true});
+    on(document,"pointercancel",drop,{capture:true});
+    on(window,"blur",()=>{if(s.drag) abortGesture();});
+    on(document,"wheel",e=>{
+      if(s.busy || !e.altKey || (e.target!==board && !panel.contains(e.target))) return;
+      endEvent(e);
+      if(s.drag){draft.current.elevation-=Math.sign(e.deltaY)*step;draft.current.land=false;syncInputs();queue();}
+      else (e.deltaY<0?actions.rise:actions.lower)();
+    },{passive:false,capture:true});
+    on(document,"keydown",e=>{
+      if(s.busy || e.isComposing || (canEditHere(e.target) && !panel.contains(e.target)))return;
+      if(e.key==="Escape"){
+        endEvent(e);
+        if(s.mode || s.drag)abortGesture();
+        else if(!s.aerial?.collapse())close();
+      }else if(e.target.closest?.("[data-aerial]")){
+        return;
+      }else if(!s.drag && e.key==="Enter" && !e.target.closest?.("button,select") &&
+        (![...panel.querySelectorAll("input")].includes(e.target)||e.target===height||e.target===agl)){
+        endEvent(e);void confirm();
+      }else if(!s.drag && !canEditHere(e.target) && (e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="z"){
+        endEvent(e);actions.undo();
+      }else if(!s.drag && !canEditHere(e.target) && e.key==="Delete" && panel.contains(e.target)){
+        endEvent(e);actions.remove();
       }
-    }, { signal });
-    document.addEventListener("pointerdown", pointerDown, { capture: true, signal });
-    document.addEventListener("pointermove", updatePointer, { capture: true, signal });
-    document.addEventListener("pointerup", endPointer, { capture: true, signal });
-    document.addEventListener("pointercancel", endPointer, { capture: true, signal });
-    document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || state.busy) return;
-      if (event.target instanceof Element && event.target.closest(".application, dialog")
-        && !panel.contains(event.target)) return;
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      if (state.picking) {
-        state.dragId = null;
-        finishPicking();
-        queueRefresh();
-      } else close();
-    }, { capture: true, signal });
-    window.addEventListener("resize", positionPanel, { signal });
-    state.queueRefresh = queueRefresh;
-    refresh();
-    heightInput.focus({ preventScroll: true });
+    },{capture:true});
+    on(window,"resize",()=>{s.anchor=null;queue();});
+    s.resizer=new ResizeObserver(movePanel);s.resizer.observe(panel);
+    Object.assign(s,{queue,fillSurfaces,beginDrag});
+    if(aerial?.mountPlanner) {
+      s.aerial=aerial.mountPlanner(field("aerial"),token,{signal,measure,onOpen(){
+        if(s.mode || s.drag)abortGesture();
+      }});
+    }
+    fillSurfaces();syncInputs();setMode(null);refresh();
     return true;
   }
 
-  Hooks.on("renderTokenHUD", (hud, host) => {
-    const token = hud.object;
-    const html = host instanceof HTMLElement ? host : host?.[0];
-    if (!token?.document || !html || canvas.tokens.controlled.length > 1 || !canOpen(token)) return;
-    const column = html.querySelector(".col.right") || html.querySelector(".col.left");
-    if (!column || column.querySelector(".flight-paths-hud-button")) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "control-icon flight-paths-hud-button";
-    button.dataset.tooltip = copy().moveTitle;
-    button.setAttribute("aria-label", copy().moveTitle);
-    const icon = document.createElement("i");
-    icon.className = "fa-solid fa-feather-pointed";
-    icon.setAttribute("aria-hidden", "true");
-    button.append(icon);
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (open(token)) void hud.close?.();
-    });
-    column.append(button);
+  Hooks.on("renderTokenHUD",(hud,host)=>{
+    const token=hud.object, html=host instanceof HTMLElement?host:host?.[0];
+    if(!token?.document || !html || canvas.tokens.controlled.length>1 || !canOpen(token))return;
+    const column=html.querySelector(".col.right") ?? html.querySelector(".col.left");
+    if(!column || column.querySelector(".flight-paths-hud-button")) return;
+    const b=document.createElement("button");
+    b.type="button";b.className="control-icon flight-paths-hud-button";
+    b.dataset.tooltip=plannerLabels().hud;b.setAttribute("aria-label",b.dataset.tooltip);
+    b.innerHTML='<i class="fa-solid fa-feather-pointed" aria-hidden="true"></i>';
+    b.addEventListener("click",e=>{e.stopPropagation();if(open(token))void hud.close?.();});
+    column.append(b);
   });
-
-  const refreshPlan = () => planner?.queueRefresh();
-  for (const hook of ["canvasPan", "updateToken", "updateCombat", "updateActor",
-    "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "pauseGame"]) {
-    Hooks.on(hook, refreshPlan);
+  // Deliberate shortcut only. Never intercept ordinary Foundry movement or clicks on other tokens.
+  document.addEventListener("pointerdown",e=>{
+    if(active || !e.altKey || !e.isPrimary || e.button!==0 || e.target?.id!=="board" || !canvas.ready) return;
+    const [token,...rest]=canvas.tokens.controlled;
+    if(!token || rest.length || !canOpen(token) || !token.visible || (canvas.activeLayer && canvas.activeLayer!==canvas.tokens))return;
+    const c=canvas.clientCoordinatesFromCanvas(token.document.getCenterPoint(readPosition(token)));
+    if(Math.hypot(c.x-e.clientX,c.y-e.clientY)>Math.max(18,(token.w||60)*canvas.stage.scale.x*.47))return;
+    if(open(token))active.beginDrag(e);
+  },true);
+  for(const name of ["canvasPan","updateToken","moveToken","pauseToken","stopToken","updateCombat","deleteCombat","updateActor","pauseGame",
+    "createActiveEffect","updateActiveEffect","deleteActiveEffect","updateWorldTime","updateSetting","refreshTokenVisibility"]){
+    Hooks.on(name,()=>active?.queue());
   }
-  Hooks.on("canvasTearDown", close);
-  Hooks.on("controlToken", (token, controlled) => {
-    if (!planner || planner.busy) return;
-    if ((!controlled && planner.token === token) || (controlled && planner.token !== token)) close();
+  Hooks.on("updateScene",()=>{active?.fillSurfaces();active?.queue();});
+  Hooks.on("canvasTearDown",()=>{close();continuations.clear();});
+  Hooks.on("controlToken",(token,on)=>{
+    if(active && !active.busy && ((!on && active.token===token)||(on && active.token!==token)))close();
   });
-  Hooks.on("deleteToken", (document) => {
-    if (planner?.token.document === document) close();
+  Hooks.on("deleteToken",doc=>{
+    if(active?.token.document===doc)close();
+    continuations.delete(doc.uuid??doc.id);
   });
-
-  return { openPlanner: open, close };
+  return {openPlanner:open,close};
 }
-

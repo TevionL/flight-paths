@@ -1,210 +1,181 @@
 export const DEFAULT_MOTION = Object.freeze({
+  mode: "rhythm",
   shares: Object.freeze([15, 70, 15]),
   cruiseSpeed: 6,
   acceleration: 60,
   deceleration: 70
 });
 
-const EPSILON = 1e-8;
+const EPSILON = 1e-9;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const positiveOr = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
 const smoothstep = value => value * value * (3 - 2 * value);
-const integrateSmoothstep = value => value ** 3 * (1 - value / 2);
+const smoothIntegral = value => value ** 3 * (1 - value / 2);
 
-function positiveOr(value, fallback) {
-  return Number.isFinite(value) && value > 0 ? value : fallback;
+// Grid spaces and seconds only. No part of the following curve affects movement cost.
+function straightLimits(length, options) {
+  const {mode = DEFAULT_MOTION.mode} = options;
+  const cruiseSpeed = positiveOr(options.cruiseSpeed, DEFAULT_MOTION.cruiseSpeed);
+  const acceleration = positiveOr(options.acceleration, DEFAULT_MOTION.acceleration);
+  const deceleration = positiveOr(options.deceleration, DEFAULT_MOTION.deceleration);
+  if (mode === "force") {
+    return {peak: Math.min(cruiseSpeed, Math.sqrt(2 * length / (1 / acceleration + 1 / deceleration))),
+      acceleration, deceleration, smooth: false, instantIn: false, instantOut: false};
+  }
+
+  const smooth = mode === "classic";
+  let weights = DEFAULT_MOTION.shares.map((fallback, i) => {
+    const value = options.shares?.[i];
+    if (smooth && i !== 1) return positiveOr(value, fallback);
+    return Number.isFinite(value) ? Math.max(0, value) : fallback;
+  });
+  if (weights.every(weight => weight === 0)) weights = DEFAULT_MOTION.shares;
+  // This compatibility profile keeps the previous release's smoothstep and ramp limits.
+  if (smooth && length <= Math.max(1, 0.75 * cruiseSpeed ** 2 * (1 / acceleration + 1 / deceleration))) {
+    weights[1] = 0;
+  }
+  const total = weights.reduce((sum, x) => sum + x, 0);
+  const [p, q, r] = weights.map(value => value / total);
+  const weightedDuration = length / (q + (p + r) / 2);
+  let duration = weightedDuration / cruiseSpeed;
+  if (smooth) {
+    duration = Math.max(duration, Math.sqrt(1.5 * weightedDuration / (p * acceleration)),
+      Math.sqrt(1.5 * weightedDuration / (r * deceleration)));
+  }
+  const peak = weightedDuration / duration;
+  // Instantaneous starts/ends still permit continuous, bounded braking for a hairpin.
+  const cornerRate = peak * 8;
+  return {peak, acceleration: p ? peak / (duration * p) : cornerRate,
+    deceleration: r ? peak / (duration * r) : cornerRate, smooth, instantIn: !p, instantOut: !r};
 }
 
-function motionParameters(options) {
-  const shares = options.shares ?? DEFAULT_MOTION.shares;
-  return {
-    shares: [
-      positiveOr(shares[0], DEFAULT_MOTION.shares[0]),
-      Number.isFinite(shares[1]) ? Math.max(0, shares[1]) : DEFAULT_MOTION.shares[1],
-      positiveOr(shares[2], DEFAULT_MOTION.shares[2])
-    ],
-    cruiseSpeed: positiveOr(options.cruiseSpeed, DEFAULT_MOTION.cruiseSpeed),
-    acceleration: positiveOr(options.acceleration, DEFAULT_MOTION.acceleration),
-    deceleration: positiveOr(options.deceleration, DEFAULT_MOTION.deceleration)
-  };
+function emptyProfile() {
+  const zero = () => 0;
+  return {length: 0, duration: 0, peakSpeed: 0, phaseTimes: [0, 0, 0], brakeStart: 0, cruiseStart: 0,
+    acceleration: 0, deceleration: 0, speedAt: zero, distanceAt: zero, timeAt: zero};
 }
 
-/** Build a smooth distance/time curve in grid spaces and seconds. */
+// A knot is a speed ceiling at one exact position along the flight, never a wait.
+// Solve in both directions so nearby turns cannot require an impossible recovery.
+function solveProfile(length, limits, corners = []) {
+  const {peak, acceleration: a, deceleration: b, smooth, instantIn, instantOut} = limits;
+  const knots = [{distance: 0, speed: instantIn ? peak : 0}, ...corners,
+    {distance: length, speed: instantOut ? peak : 0}];
+  for (let i = 1; i < knots.length; ++i) {
+    const u = knots[i - 1], v = knots[i];
+    v.speed = Math.min(v.speed, Math.sqrt(u.speed ** 2 + 2 * a * (v.distance - u.distance)));
+  }
+  for (let i = knots.length - 1; i > 0; --i) {
+    const u = knots[i - 1], v = knots[i];
+    u.speed = Math.min(u.speed, Math.sqrt(v.speed ** 2 + 2 * b * (v.distance - u.distance)));
+  }
+
+  const sections = [], phaseTimes = [0, 0, 0];
+  let duration = 0, position = 0, peakSpeed = 0;
+  function add(seconds, from, to, phase) {
+    if (!(seconds > 0)) return;
+    sections.push({time: duration, position, seconds, from, to, phase});
+    phaseTimes[phase] += seconds;
+    peakSpeed = Math.max(peakSpeed, from, to);
+    position += seconds * (from + to) / 2;
+    duration += seconds;
+  }
+  for (let i = 1; i < knots.length; ++i) {
+    const u = knots[i - 1], v = knots[i];
+    const size = v.distance - u.distance;
+    // A triangle if we cannot reach peak, otherwise a trapezoid with a cruise interval.
+    const reachable = Math.sqrt((2 * size + u.speed ** 2 / a + v.speed ** 2 / b) / (1 / a + 1 / b));
+    const top = Math.max(u.speed, v.speed, Math.min(peak, reachable));
+    const up = (top - u.speed) / a;
+    const down = (top - v.speed) / b;
+    const cruise = size - (u.speed + top) * up / 2 - (v.speed + top) * down / 2;
+    add(up, u.speed, top, 0);
+    if (cruise > size * 1e-12) add(cruise / top, top, top, 1);
+    add(down, top, v.speed, 2);
+  }
+
+  function sectionAt(key, value) {
+    let low = 0, high = sections.length;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if (sections[mid][key] <= value) low = mid;
+      else high = mid;
+    }
+    return sections[low];
+  }
+  function speedAt(t) {
+    if (t <= 0 || t >= duration) return 0;
+    const s = sectionAt("time", t);
+    const fraction = clamp((t - s.time) / s.seconds, 0, 1);
+    return s.from + (s.to - s.from) * (smooth ? smoothstep(fraction) : fraction);
+  }
+  function integrated(s, fraction) {
+    const area = smooth ? smoothIntegral(fraction) : fraction ** 2 / 2;
+    return s.seconds * (s.from * fraction + (s.to - s.from) * area);
+  }
+  function distanceAt(t) {
+    if (t <= 0) return 0;
+    if (t >= duration) return length;
+    const s = sectionAt("time", t);
+    return s.position + integrated(s, clamp((t - s.time) / s.seconds, 0, 1));
+  }
+  function timeAt(d) {
+    if (d <= 0) return 0;
+    if (d >= length) return duration;
+    const s = sectionAt("position", d);
+    const travel = d - s.position;
+    if (!travel) return s.time;
+    if (s.phase === 1) return s.time + travel / s.from;
+    if (!smooth) {
+      const speed = Math.sqrt(Math.max(0, s.from ** 2 + 2 * (s.to - s.from) * travel / s.seconds));
+      return s.time + Math.min(s.seconds, 2 * travel / (s.from + speed));
+    }
+    let lo = 0, hi = 1;
+    for (let pass = 0; pass < 44; ++pass) {
+      const mid = (lo + hi) / 2;
+      if (integrated(s, mid) < travel) lo = mid;
+      else hi = mid;
+    }
+    return s.time + s.seconds * (lo + hi) / 2;
+  }
+
+  return {length, duration, peakSpeed, phaseTimes,
+    acceleration: phaseTimes[0] ? a * (smooth ? 1.5 : 1) : 0,
+    deceleration: phaseTimes[2] ? b * (smooth ? 1.5 : 1) : 0,
+    cruiseStart: sections[0].phase === 0 ? sections[0].seconds : 0,
+    brakeStart: sections.at(-1).phase === 2 ? sections.at(-1).time : duration,
+    speedAt, distanceAt, timeAt};
+}
+
 export function buildMotionProfile(options = {}) {
   const {length} = options;
-  if (!Number.isFinite(length) || length <= 0) {
-    return {length: 0, duration: 0, peakSpeed: 0, speedAt: () => 0, distanceAt: () => 0, timeAt: () => 0};
-  }
-
-  const {shares, cruiseSpeed, acceleration, deceleration} = motionParameters(options);
-  // With smoothstep velocity, each ramp averages half of peak speed and its highest acceleration is 1.5*v/t.
-  const minimumRampLength = 0.75 * cruiseSpeed ** 2 * (1 / acceleration + 1 / deceleration);
-  if (length <= Math.max(1, minimumRampLength)) shares[1] = 0;
-  const totalShares = shares.reduce((sum, share) => sum + share, 0);
-  const [rampInShare, cruiseShare, rampOutShare] = shares.map(share => share / totalShares);
-  const averageFraction = cruiseShare + (rampInShare + rampOutShare) / 2;
-  const duration = Math.max(
-    length / (averageFraction * cruiseSpeed),
-    Math.sqrt(1.5 * length / (averageFraction * rampInShare * acceleration)),
-    Math.sqrt(1.5 * length / (averageFraction * rampOutShare * deceleration))
-  );
-  const peakSpeed = length / (averageFraction * duration);
-  const rampInTime = duration * rampInShare;
-  const cruiseEnd = rampInTime + duration * cruiseShare;
-  const rampOutTime = duration * rampOutShare;
-  const rampInDistance = peakSpeed * rampInTime / 2;
-  const cruiseEndDistance = rampInDistance + peakSpeed * (cruiseEnd - rampInTime);
-
-  function speedAt(seconds) {
-    if (seconds <= 0 || seconds >= duration) return 0;
-    if (seconds < rampInTime) return peakSpeed * smoothstep(seconds / rampInTime);
-    if (seconds <= cruiseEnd) return peakSpeed;
-    return peakSpeed * (1 - smoothstep((seconds - cruiseEnd) / rampOutTime));
-  }
-
-  function distanceAt(seconds) {
-    if (seconds <= 0) return 0;
-    if (seconds >= duration) return length;
-    if (seconds < rampInTime) return peakSpeed * rampInTime * integrateSmoothstep(seconds / rampInTime);
-    if (seconds <= cruiseEnd) return rampInDistance + peakSpeed * (seconds - rampInTime);
-    const progress = (seconds - cruiseEnd) / rampOutTime;
-    return cruiseEndDistance + peakSpeed * rampOutTime * (progress - integrateSmoothstep(progress));
-  }
-
-  function timeAt(distance) {
-    if (distance <= 0) return 0;
-    if (distance >= length) return duration;
-    if (distance >= rampInDistance && distance <= cruiseEndDistance) {
-      return rampInTime + (distance - rampInDistance) / peakSpeed;
-    }
-
-    let low = distance < rampInDistance ? 0 : cruiseEnd;
-    let high = distance < rampInDistance ? rampInTime : duration;
-    for (let pass = 0; pass < 40; pass += 1) {
-      const midpoint = (low + high) / 2;
-      if (distanceAt(midpoint) < distance) low = midpoint;
-      else high = midpoint;
-    }
-    return (low + high) / 2;
-  }
-
-  return {length, duration, peakSpeed, speedAt, distanceAt, timeAt};
+  if (!Number.isFinite(length) || length <= 0) return emptyProfile();
+  return solveProfile(length, straightLimits(length, options));
 }
 
-function findInterval(samples, target, property) {
-  let low = 0;
-  let high = samples.length - 1;
-  while (high - low > 1) {
-    const middle = Math.floor((high + low) / 2);
-    if (samples[middle][property] <= target) low = middle;
-    else high = middle;
-  }
-  return [samples[low], samples[high]];
-}
-
-/** Add speed control at sharp route corners. Points use grid spaces on all three axes. */
+/** Points are XYZ in grid spaces. Collinear markers never reset the velocity. */
 export function buildRouteProfile(points, options = {}) {
-  const segments = [];
-  let length = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    const delta = points[index].map((value, axis) => value - points[index - 1][axis]);
+  let previous, length = 0;
+  const turns = [];
+  for (let i = 1; i < points.length; ++i) {
+    const delta = points[i].map((value, axis) => value - points[i - 1][axis]);
     const size = Math.hypot(...delta);
+    if (!Number.isFinite(size)) return emptyProfile();
     if (size <= EPSILON) continue;
-    length += size;
-    segments.push({direction: delta.map(value => value / size), distance: length});
-  }
-
-  const settings = motionParameters(options);
-  const base = buildMotionProfile({...settings, length});
-  const corners = [];
-  for (let index = 1; index < segments.length; index += 1) {
-    const previous = segments[index - 1];
-    const next = segments[index];
-    const cosine = previous.direction.reduce((sum, value, axis) => sum + value * next.direction[axis], 0);
-    if (cosine >= Math.SQRT1_2) continue;
-    // A tight turn reduces speed without inserting a dwell or cutting through the corner.
-    const fraction = clamp(Math.sqrt(Math.max(0, (1 + cosine) / 2)), 0.12, 1);
-    const speed = base.speedAt(base.timeAt(previous.distance)) * fraction;
-    corners.push({distance: previous.distance, speed});
-  }
-  if (!corners.length) return base;
-
-  const subdivisions = clamp(Math.ceil(base.duration * 100), 40, 500);
-  const distances = Array.from({length: subdivisions + 1}, (_, i) => (i / subdivisions) * length);
-  distances.push(...corners.map(corner => corner.distance));
-  distances.sort((a, b) => a - b);
-  const samples = distances.filter((distance, i) => i === 0 || distance - distances[i - 1] > EPSILON)
-    .map(distance => {
-      const baseTime = base.timeAt(distance);
-      const baseSpeed = base.speedAt(baseTime);
-      return {distance, speed: baseSpeed, baseSpeed, baseTime, time: 0};
-    });
-  Object.assign(samples.at(-1), {distance: length, speed: 0, baseSpeed: 0, baseTime: base.duration});
-
-  for (const corner of corners) {
-    const cornerSpeedSquared = corner.speed ** 2;
-    const peakDifference = base.peakSpeed ** 2 - cornerSpeedSquared;
-    for (const sample of samples) {
-      const distance = sample.distance - corner.distance;
-      const limit = distance < 0 ? settings.deceleration : settings.acceleration;
-      const margin = 1.5 * peakDifference / (2 * limit);
-      const fraction = margin > 0 ? clamp(Math.abs(distance) / margin, 0, 1) : 1;
-      const cap = Math.sqrt(cornerSpeedSquared + peakDifference * smoothstep(fraction));
-      sample.speed = Math.min(sample.speed, cap);
+    const direction = delta.map(value => value / size);
+    if (previous) {
+      const dot = previous.reduce((sum, value, axis) => sum + value * direction[axis], 0);
+      if (dot < Math.SQRT1_2) {
+        turns.push({distance: length, ratio: dot <= -1 + EPSILON ? 0 : Math.sqrt((1 + dot) / 2)});
+      }
     }
+    length += size;
+    previous = direction;
   }
-
-  // Keep every pair of samples reachable within the configured acceleration and braking rates.
-  for (let index = 1; index < samples.length; index += 1) {
-    const from = samples[index - 1];
-    const to = samples[index];
-    to.speed = Math.min(to.speed, Math.sqrt(from.speed ** 2 + 2 * settings.acceleration * (to.distance - from.distance)));
-  }
-  for (let index = samples.length - 2; index >= 0; index -= 1) {
-    const from = samples[index];
-    const to = samples[index + 1];
-    from.speed = Math.min(from.speed, Math.sqrt(to.speed ** 2 + 2 * settings.deceleration * (to.distance - from.distance)));
-  }
-  for (let index = 1; index < samples.length; index += 1) {
-    const from = samples[index - 1];
-    const to = samples[index];
-    // Retain the analytic profile wherever corner constraints did not change either endpoint.
-    to.useBase = from.speed === from.baseSpeed && to.speed === to.baseSpeed;
-    const elapsed = to.useBase ? to.baseTime - from.baseTime : 2 * (to.distance - from.distance) / (from.speed + to.speed);
-    to.time = from.time + elapsed;
-  }
-
-  const duration = samples.at(-1).time;
-  if (!Number.isFinite(duration)) return base;
-
-  function speedAt(seconds) {
-    if (seconds <= 0 || seconds >= duration) return 0;
-    const [from, to] = findInterval(samples, seconds, "time");
-    if (to.useBase) return base.speedAt(from.baseTime + seconds - from.time);
-    return from.speed + (to.speed - from.speed) * (seconds - from.time) / (to.time - from.time);
-  }
-
-  function distanceAt(seconds) {
-    if (seconds <= 0) return 0;
-    if (seconds >= duration) return length;
-    const [from, to] = findInterval(samples, seconds, "time");
-    const elapsed = seconds - from.time;
-    if (to.useBase) return base.distanceAt(from.baseTime + elapsed);
-    const speed = from.speed + (to.speed - from.speed) * elapsed / (to.time - from.time);
-    return from.distance + elapsed * (from.speed + speed) / 2;
-  }
-
-  function timeAt(distance) {
-    if (distance <= 0) return 0;
-    if (distance >= length) return duration;
-    const [from, to] = findInterval(samples, distance, "distance");
-    if (to.useBase) return from.time + base.timeAt(distance) - from.baseTime;
-    const travel = distance - from.distance;
-    if (travel <= EPSILON) return from.time;
-    const acceleration = (to.speed ** 2 - from.speed ** 2) / (2 * (to.distance - from.distance));
-    const speed = Math.sqrt(Math.max(0, from.speed ** 2 + 2 * acceleration * travel));
-    return from.time + 2 * travel / (from.speed + speed);
-  }
-
-  const peakSpeed = Math.max(...samples.map(sample => sample.speed));
-  return {length, duration, peakSpeed, speedAt, distanceAt, timeAt};
+  if (!length) return emptyProfile();
+  const limits = straightLimits(length, options);
+  const base = solveProfile(length, limits);
+  if (!turns.length) return base;
+  const caps = turns.map(({distance, ratio}) => ({distance, speed: base.speedAt(base.timeAt(distance)) * ratio}));
+  return solveProfile(length, limits, caps);
 }

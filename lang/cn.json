@@ -18,6 +18,7 @@
     "WrongLanding": "请将最后一个路径点放在此场景的降落标高。",
     "NoPath": "请选择落点或调整目标高度。",
     "Budget": "本次移动超过可用移动额度。",
+    "Interrupted": "移动已中断，请从实际停下的位置继续。",
     "MoveRejected": "Foundry 未接受本次移动，请检查路径和当前额度。",
     "GMOnly": "仅 GM 可修改此设置。",
     "NoCombatTurn": "请选择一枚正在战斗中行动的 Token。",

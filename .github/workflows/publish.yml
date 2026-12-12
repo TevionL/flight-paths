@@ -18,6 +18,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check module and stable installer links
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.mjs
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const m = require("./module.json");
+          const base = "https://github.com/" + process.env.GITHUB_REPOSITORY + "/releases";
+          assert.equal(m.manifest, base + "/latest/download/module.json");
+          assert.equal(m.download, base + "/download/v" + m.version + "/flight-paths-" + m.version + ".zip");
+          NODE
+
       - name: Publish the version in module.json
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,16 +55,28 @@ jobs:
             --output="$assets/flight-paths-$version.zip" HEAD \
             module.json README.md assets docs lang scripts styles templates
 
+          unzip -tq "$assets/flight-paths-$version.zip"
+          unzip -p "$assets/flight-paths-$version.zip" flight-paths/module.json | cmp module.json -
+
           gh release create "$tag" "$assets/module.json" "$assets/flight-paths-$version.zip" \
-            --target "$GITHUB_SHA" --latest --title "Flight Paths $tag · 飞行路径" --notes-file - <<'NOTES'
-          适用 Foundry VTT 13.351 和 dnd5e 5.3.3。
+            --target "$GITHUB_SHA" --latest --title "Flight Paths $tag · 飞行路径与空中交战" --notes-file - <<'NOTES'
+          适配 Foundry VTT 13.351 和 D&D 5e 5.3.3。
 
-          - 通过 Token HUD 规划三维飞行、原地升降和多段路线。
-          - 调整加速、巡航及减速节奏，使用写实翼型或自定义左右翼贴图。
-          - 使用清单安装，或将 ZIP 中的 flight-paths 文件夹解压到 Foundry 用户数据目录下的 Data/modules/。
+          - 双方在回合结束后继续空中缠斗，支持一对多交战和主对手选择。演出不改变占格、移动消耗或生命值。
+          - 公开近战可使用原生 D&D 5e 或 Midi-QOL 的判定结果。GM 也可以在哥特风 Token HUD 中手动播放交锋。
+          - 支持三维航线、高度剖面、停留续飞、七种翼型和自定义翼图。
 
-          [Foundry 安装清单](https://github.com/TevionL/flight-paths/releases/latest/download/module.json)
-          [中文使用说明](https://github.com/TevionL/flight-paths#readme)
+          ### 安装或更新
+
+          在 Foundry 的「附加模块 → 安装模块」中粘贴下方清单。已使用正式版清单的用户可直接检查更新。已安装同版本号预发布包的用户如需切换正式渠道，请备份后用正式清单重装。
+
+          ```text
+          https://github.com/TevionL/flight-paths/releases/latest/download/module.json
+          ```
+
+          GM 可在「配置飞行路径 → 空中交战」启用功能。让双方加入同一场战斗并起飞后，指定对手，右键自己的 Token，点击羽毛并展开「空中交战」。
+
+          [中文使用说明](https://github.com/TevionL/flight-paths#readme) · [实测与限制](https://github.com/TevionL/flight-paths/blob/v0.4.0/docs/qa-0.4.0.md)
           NOTES
 
       - name: Verify public installer downloads
@@ -65,10 +89,11 @@ jobs:
           archive="$base/download/v$version/flight-paths-$version.zip"
           output="$RUNNER_TEMP/flight-public-check"
           mkdir -p "$output"
-          curl -fLsS --max-time 15 --retry 3 "$manifest" -o "$output/module.json"
+          curl -fLsS --max-time 15 --retry 4 --retry-all-errors "$manifest" -o "$output/module.json"
           cmp module.json "$output/module.json"
           node -e 'const fs=require("node:fs");const m=JSON.parse(fs.readFileSync(process.argv[1]));if(m.download!==process.argv[2]) process.exit(1)' "$output/module.json" "$archive"
-          curl -fLsS --max-time 30 --retry 3 "$archive" -o "$output/module.zip"
+          curl -fLsS --max-time 30 --retry 4 --retry-all-errors "$archive" -o "$output/module.zip"
           unzip -tq "$output/module.zip"
           unzip -p "$output/module.zip" flight-paths/module.json | cmp "$output/module.json" -
+          sha256sum "$output/module.zip"
           echo "Verified the public Foundry manifest and installer ZIP for v$version."

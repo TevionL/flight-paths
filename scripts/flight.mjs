@@ -1,5 +1,10 @@
 import {canonicalWingStyle, normalizeAppearance} from "./appearance.mjs";
 
+import {distanceMode, installDistancePricing, lineDistance, pixelScale} from "./flight-cost.mjs";
+import {canLand, getGroundElevation, getFlightGrant} from "./flight-levels.mjs";
+export {getGroundElevation, getFlightGrant, getLandingSurfaces, getSceneSurfaces,
+  setFlightGrant, setLandingSurfaces} from "./flight-levels.mjs";
+
 export const MODULE_ID = "flight-paths";
 
 const FLY = "fly";
@@ -31,10 +36,11 @@ export function modeSpeed(document, action) {
   const actor = document.actor;
   const movement = actor?.system?.attributes?.movement;
   const speed = Number(movement?.[action]);
-  if (!Number.isFinite(speed) || speed <= 0) return 0;
+  const grant = action === FLY ? getFlightGrant(document)?.speed ?? 0 : 0;
+  if (!Number.isFinite(speed) || speed <= 0) return grant;
   const actorUnit = unitInFeet(movement.units);
   const mapUnit = unitInFeet(document.parent?.grid?.units);
-  return actorUnit && mapUnit ? speed * actorUnit / mapUnit : speed;
+  return Math.max(grant, actorUnit && mapUnit ? speed * actorUnit / mapUnit : speed);
 }
 
 function countsTowardsBudget(waypoint) {
@@ -60,12 +66,6 @@ function turnBonus(combat, document) {
   return combat && stored?.turn === turnKey(combat, document) ? stored.amount : 0;
 }
 
-export function getGroundElevation(token) {
-  const scene = token?.document?.parent ?? canvas.scene;
-  const configured = scene?.getFlag(MODULE_ID, "groundElevation");
-  return Number.isFinite(configured) ? configured : game.settings.get(MODULE_ID, "groundElevation");
-}
-
 export function isAirborne(token) {
   return token?.document?.getFlag(MODULE_ID, "airborne") === true;
 }
@@ -82,8 +82,13 @@ export function getTokenAppearance(token) {
   return result;
 }
 
+export function canConfigureWings(token) {
+  if (!token?.document) return false;
+  return game.user.isGM || (game.settings.get(MODULE_ID, "allowOwnerWings") && canMove(token) && token.document.isOwner);
+}
+
 export async function setTokenAppearance(token, appearance) {
-  if (!game.user.isGM) throw new Error(tr("GMOnly"));
+  if (!canConfigureWings(token)) throw new Error(tr("NoControl"));
   const removal = `flags.${MODULE_ID}.-=wings`;
   if (appearance === null) {
     return token.document.update({[removal]: null, [`flags.${MODULE_ID}.-=appearance`]: null});
@@ -172,7 +177,16 @@ function nativePreview(token, start, waypoints, history) {
   const {waypoints: measured} = token.measureMovementPath(combined, {preview: true});
   const cost = measured.slice(offset).reduce((sum, point) => sum + point.backward.cost, 0);
   const distance = measured.slice(offset).reduce((sum, point) => sum + point.backward.distance, 0);
-  return {cost, distance, constrained};
+  if (distanceMode() === "native") return {cost, distance, constrained};
+  const scale = pixelScale(token.document);
+  let origin = start;
+  let direct = 0;
+  for (const point of allowed.slice(1)) {
+    if (point.intermediate && !point.explicit && !point.checkpoint) continue;
+    direct += lineDistance(origin, point, scale);
+    origin = point;
+  }
+  return {cost, distance: direct, constrained};
 }
 
 export function preview(token, proposed, {start, land = false} = {}) {
@@ -181,26 +195,28 @@ export function preview(token, proposed, {start, land = false} = {}) {
   const combat = liveCombat(document);
   const history = combat ? document.movementHistory : [];
   const speed = modeSpeed(document, FLY);
-  const spent = spentMovement(history);
+  // During another turn plan against a fresh budget, never expose an executable plan.
+  const issue = eligibility(token, combat);
+  const forecast = issue === "NotYourTurn";
+  const spent = forecast ? 0 : spentMovement(history);
   const available = Math.max(0, speed + turnBonus(combat, document) - spent);
-  const result = {speed, spent, available, remaining: available, cost: 0, distance: 0,
+  const result = {speed, spent, available, mode: distanceMode(), forecast, remaining: available, cost: 0, distance: 0,
     blocked: false, budgetExceeded: false, reason: null, waypoints: [], landingInPlace: false};
   const reject = key => ({...result, blocked: true, reason: tr(key)});
   if (start && !samePosition(current, start)) return reject("Stale");
-  const issue = eligibility(token, combat);
+  if (issue === "NoControl") return reject(issue);
   const route = prepareRoute(document, current, proposed);
   if (land && route?.length === 0 && isAirborne(token)
-    && Math.abs(current.elevation - getGroundElevation(token)) < EPSILON
-    && (!issue || issue === "NoSpeed")) {
+    && canLand(token, current) && (!issue || issue === "NoSpeed")) {
     return {...result, landingInPlace: true};
   }
-  if (issue) return reject(issue);
+  if (issue && !forecast) return reject(issue);
   if (!route?.length) return reject("NoPath");
-  if (land && Math.abs(route.at(-1).elevation - getGroundElevation(token)) >= EPSILON) {
+  if (land && !canLand(token, route.at(-1))) {
     return reject("WrongLanding");
   }
 
-  const measurement = nativePreview(token, current, route, history);
+  const measurement = nativePreview(token, current, route, forecast ? [] : history);
   Object.assign(result, {cost: measurement.cost, distance: measurement.distance, waypoints: route});
   result.remaining = available - measurement.cost;
   if (measurement.constrained || !Number.isFinite(measurement.cost)) return reject("Blocked");
@@ -208,15 +224,43 @@ export function preview(token, proposed, {start, land = false} = {}) {
     result.budgetExceeded = true;
     return reject("Budget");
   }
-  return result;
+  return forecast ? reject(issue) : result;
 }
 
 const submitting = new Set();
+const inProgress = movement => ["pending", "paused"].includes(movement?.state);
+
+// In v13 a move can return after its first Region checkpoint. Let Foundry own
+// continuation, including deliberate pauses. Only follow this specific chain.
+export function awaitFlightEnd(document, target) {
+  const first = document.movement;
+  const reached = () => !document.movement?.constrained && document.movement?.state !== "stopped"
+    && samePosition(positionOf(document), target);
+  if (!inProgress(first)) return Promise.resolve(reached());
+  return new Promise(resolve => {
+    const subscriptions = [];
+    function finish(ok) {
+      for (const [name, id] of subscriptions) Hooks.off(name, id);
+      resolve(ok);
+    }
+    function onMovement(doc) {
+      if (doc !== document) return;
+      const next = doc.movement;
+      if (next?.id !== first.id && !next?.chain?.includes(first.id)) return finish(false);
+      if (!inProgress(next)) finish(reached());
+    }
+    const on = (event, callback) => subscriptions.push([event, Hooks.on(event, callback)]);
+    on("moveToken", onMovement);
+    on("stopToken", doc => { if (doc === document) finish(false); });
+    on("deleteToken", doc => { if (doc === document) finish(false); });
+    on("canvasTearDown", () => finish(false));
+  });
+}
 
 export async function commit(token, proposed, {start, land = false} = {}) {
   const document = token.document;
   const reject = key => ({ok: false, reason: tr(key)});
-  if (submitting.has(document.uuid) || ["pending", "paused"].includes(document.movement?.state)) {
+  if (submitting.has(document.uuid) || inProgress(document.movement)) {
     return reject("Busy");
   }
   const plan = preview(token, proposed, {start, land});
@@ -234,7 +278,9 @@ export async function commit(token, proposed, {start, land = false} = {}) {
         flightPathsStart: positionOf(document), flightPathsEnd: plan.waypoints.at(-1)
       }
     });
-    return moved ? {ok: true} : reject("MoveRejected");
+    if (!moved) return reject("MoveRejected");
+    if (await awaitFlightEnd(document, plan.waypoints.at(-1))) return {ok: true};
+    return {ok: false, interrupted: true, position: positionOf(document), reason: tr("Interrupted")};
   } finally {
     submitting.delete(document.uuid);
   }
@@ -248,7 +294,8 @@ function gateMovement(document, movement, options) {
   const animation = options.animation;
   const moduleFlight = animation?.flightPaths === true;
   const combat = liveCombat(document);
-  const history = movement.history.recorded;
+  const history = movement.history.recorded.waypoints ?? movement.history.recorded;
+  const unrecorded = movement.history.unrecorded.waypoints ?? movement.history.unrecorded;
   const newPoints = [...movement.passed.waypoints, ...movement.pending.waypoints];
   const flies = newPoints.some(point => point.action === FLY);
   if (!moduleFlight && game.user.isGM) return;
@@ -266,8 +313,12 @@ function gateMovement(document, movement, options) {
   if (moduleFlight && !continued && !samePosition(positionOf(document), animation.flightPathsStart)) {
     return deny("Stale");
   }
+  if (moduleFlight && animation.flightPathsLand && !movement.pending.waypoints.length
+    && samePosition(movement.destination, animation.flightPathsEnd) && !canLand(token, movement.destination)) {
+    return deny("WrongLanding");
+  }
   const previous = combat ? spentMovement(history) : 0;
-  let spent = previous + spentMovement(movement.history.unrecorded);
+  let spent = previous + spentMovement(unrecorded);
   const bonus = turnBonus(combat, document);
   for (const point of newPoints) {
     if (!countsTowardsBudget(point)) continue;
@@ -290,7 +341,13 @@ function recordAirborne(document, change, options) {
   const states = document.getFlag(MODULE_ID, "flightUndo") ?? [];
   let airborne = current;
   if (options.isUndo) {
-    const undo = states.findLast(state => samePosition(state.origin, movement.destination));
+    // A full turn undo can include a walk before take-off. The earliest undone
+    // state transition determines the pose, even if several visits share a tile.
+    const retained = change._movementHistory;
+    const removed = Array.isArray(retained)
+      ? new Set((document._source._movementHistory ?? []).slice(retained.length).map(w => w.movementId)) : null;
+    const undo = (removed && states.find(state => state.id && removed.has(state.id)))
+      ?? states.findLast(state => !state.id && samePosition(state.origin, movement.destination));
     if (!undo) return;
     airborne = undo.airborne;
     foundry.utils.setProperty(change, `flags.${MODULE_ID}.flightUndo`, states.slice(0, states.lastIndexOf(undo)));
@@ -299,7 +356,7 @@ function recordAirborne(document, change, options) {
       && movement.pending.waypoints.length === 0 && samePosition(last, animation.flightPathsEnd);
     airborne = !landed;
     if (airborne !== current) {
-      const state = {origin: positionOf(document), airborne: current};
+      const state = {id: movement.id, origin: positionOf(document), airborne: current};
       foundry.utils.setProperty(change, `flags.${MODULE_ID}.flightUndo`, [...states.slice(-19), state]);
     }
   } else return;
@@ -307,6 +364,11 @@ function recordAirborne(document, change, options) {
 }
 
 export function installFlightRules() {
+  game.settings.register(MODULE_ID, "distanceMode", {
+    scope: "world", config: false, type: String, default: "euclidean",
+    choices: {euclidean: "3D", native: "Foundry"}
+  });
+  Hooks.once("setup", installDistancePricing);
   Hooks.on("preMoveToken", gateMovement);
   Hooks.on("preUpdateToken", recordAirborne);
 
@@ -325,7 +387,11 @@ export function installFlightRules() {
     }
   };
   Hooks.on("canvasReady", () => { warned.clear(); checkFlightLoss(); });
-  for (const hook of ["updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
+  Hooks.on("updateToken", (_document, changes) => {
+    if (changes.flags?.[MODULE_ID]) queueMicrotask(checkFlightLoss);
+  });
+  for (const hook of ["updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect",
+    "updateCombat", "deleteCombat", "updateWorldTime"]) {
     Hooks.on(hook, () => queueMicrotask(checkFlightLoss));
   }
 }
