@@ -34,7 +34,7 @@ function isNewFlight(point) {
   return point.action === "fly" && point.cost === undefined;
 }
 
-export function priceFlights(path, measurement, pixelsPerUnit) {
+export function priceFlights(path, measurement, pixelsPerUnit, baseline) {
   if (!Number.isFinite(pixelsPerUnit) || pixelsPerUnit <= 0
     || !measurement?.waypoints || measurement.waypoints.length !== path.length) return measurement;
   const measured = measurement.waypoints;
@@ -57,9 +57,11 @@ export function priceFlights(path, measurement, pixelsPerUnit) {
       const distance = length * (next - progress);
       progress = next;
       if (!Number.isFinite(segment.cost)) continue; // Never turn an impassable square into a legal one.
-      // A vertical move smaller than a grid unit can have zero native distance.
-      const multiplier = segment.distance > EPSILON ? segment.cost / segment.distance : 1;
-      segment.cost = distance * multiplier;
+      // Native distance is continuous, but the cost paid on a grid is quantized.
+      // Divide out only the grid price, preserving terrain and action multipliers.
+      const gridPrice = baseline?.waypoints?.[k]?.backward?.cost ?? segment.distance;
+      const multiplier = gridPrice > EPSILON ? segment.cost / gridPrice : path[k].terrain?.difficulty ?? 1;
+      segment.cost = distance === 0 ? 0 : distance * multiplier;
     }
     i = j;
   }
@@ -81,7 +83,10 @@ export function installDistancePricing() {
   function measureFlightPath(path, options) {
     const result = measure.call(this, path, options);
     if (path.length > 1 && path.some(isNewFlight) && distanceMode() === "euclidean") {
-      return priceFlights(path, result, pixelScale(this.document));
+      // TokenDocument measures the same steps without the Token's terrain cost function.
+      // A grid may charge zero for 0→4 ft and a whole square for 4→5 ft.
+      const baseline = this.document.parent?.grid?.isGridless ? null : this.document.measureMovementPath?.(path);
+      return priceFlights(path, result, pixelScale(this.document), baseline);
     }
     return result;
   }

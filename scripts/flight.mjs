@@ -228,11 +228,39 @@ export function preview(token, proposed, {start, land = false} = {}) {
 }
 
 const submitting = new Set();
+const inProgress = movement => ["pending", "paused"].includes(movement?.state);
+
+// In v13 a move can return after its first Region checkpoint. Let Foundry own
+// continuation, including deliberate pauses. Only follow this specific chain.
+export function awaitFlightEnd(document, target) {
+  const first = document.movement;
+  const reached = () => !document.movement?.constrained && document.movement?.state !== "stopped"
+    && samePosition(positionOf(document), target);
+  if (!inProgress(first)) return Promise.resolve(reached());
+  return new Promise(resolve => {
+    const subscriptions = [];
+    function finish(ok) {
+      for (const [name, id] of subscriptions) Hooks.off(name, id);
+      resolve(ok);
+    }
+    function onMovement(doc) {
+      if (doc !== document) return;
+      const next = doc.movement;
+      if (next?.id !== first.id && !next?.chain?.includes(first.id)) return finish(false);
+      if (!inProgress(next)) finish(reached());
+    }
+    const on = (event, callback) => subscriptions.push([event, Hooks.on(event, callback)]);
+    on("moveToken", onMovement);
+    on("stopToken", doc => { if (doc === document) finish(false); });
+    on("deleteToken", doc => { if (doc === document) finish(false); });
+    on("canvasTearDown", () => finish(false));
+  });
+}
 
 export async function commit(token, proposed, {start, land = false} = {}) {
   const document = token.document;
   const reject = key => ({ok: false, reason: tr(key)});
-  if (submitting.has(document.uuid) || ["pending", "paused"].includes(document.movement?.state)) {
+  if (submitting.has(document.uuid) || inProgress(document.movement)) {
     return reject("Busy");
   }
   const plan = preview(token, proposed, {start, land});
@@ -250,7 +278,9 @@ export async function commit(token, proposed, {start, land = false} = {}) {
         flightPathsStart: positionOf(document), flightPathsEnd: plan.waypoints.at(-1)
       }
     });
-    return moved ? {ok: true} : reject("MoveRejected");
+    if (!moved) return reject("MoveRejected");
+    if (await awaitFlightEnd(document, plan.waypoints.at(-1))) return {ok: true};
+    return {ok: false, interrupted: true, position: positionOf(document), reason: tr("Interrupted")};
   } finally {
     submitting.delete(document.uuid);
   }
@@ -311,7 +341,13 @@ function recordAirborne(document, change, options) {
   const states = document.getFlag(MODULE_ID, "flightUndo") ?? [];
   let airborne = current;
   if (options.isUndo) {
-    const undo = states.findLast(state => samePosition(state.origin, movement.destination));
+    // A full turn undo can include a walk before take-off. The earliest undone
+    // state transition determines the pose, even if several visits share a tile.
+    const retained = change._movementHistory;
+    const removed = Array.isArray(retained)
+      ? new Set((document._source._movementHistory ?? []).slice(retained.length).map(w => w.movementId)) : null;
+    const undo = (removed && states.find(state => state.id && removed.has(state.id)))
+      ?? states.findLast(state => !state.id && samePosition(state.origin, movement.destination));
     if (!undo) return;
     airborne = undo.airborne;
     foundry.utils.setProperty(change, `flags.${MODULE_ID}.flightUndo`, states.slice(0, states.lastIndexOf(undo)));
@@ -320,7 +356,7 @@ function recordAirborne(document, change, options) {
       && movement.pending.waypoints.length === 0 && samePosition(last, animation.flightPathsEnd);
     airborne = !landed;
     if (airborne !== current) {
-      const state = {origin: positionOf(document), airborne: current};
+      const state = {id: movement.id, origin: positionOf(document), airborne: current};
       foundry.utils.setProperty(change, `flags.${MODULE_ID}.flightUndo`, [...states.slice(-19), state]);
     }
   } else return;

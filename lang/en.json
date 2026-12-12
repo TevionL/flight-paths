@@ -18,6 +18,7 @@
     "WrongLanding": "Set the final waypoint to the scene's landing elevation.",
     "NoPath": "Choose a destination or change the target elevation.",
     "Budget": "This path exceeds the token's available movement.",
+    "Interrupted": "Movement stopped before the destination. Check the token's current position.",
     "MoveRejected": "Foundry did not accept this move. Check the path and current movement budget.",
     "GMOnly": "Only the GM can change this setting.",
     "NoCombatTurn": "Select a token in an active combat turn.",

@@ -59,7 +59,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/flight-review"
-          out="$RUNNER_TEMP/flight-review/flight-paths-0.3.0.zip"
+          filename="$(node -p 'new URL(require("./module.json").download).pathname.split("/").at(-1)')"
+          [[ "$filename" == "flight-paths-$(node -p 'require("./module.json").version').zip" ]]
+          out="$RUNNER_TEMP/flight-review/$filename"
           git archive --format=zip --prefix=flight-paths/ --output="$out" HEAD module.json README.md assets docs lang scripts styles templates
           unzip -tq "$out"
           unzip -p "$out" flight-paths/module.json | cmp module.json -
@@ -82,7 +84,11 @@ jobs:
           if git ls-remote --exit-code --heads origin refs/heads/dev/gothic-preview; then
             git fetch --depth=1 origin refs/heads/dev/gothic-preview
             git reset --soft FETCH_HEAD
+            # Keep the previously distributed preview install link working.
+            if git cat-file -e FETCH_HEAD:flight-paths-0.3.0.zip; then
+              git restore --source=FETCH_HEAD --staged --worktree -- flight-paths-0.3.0.zip
+            fi
           fi
-          git add -- BUILD.txt module.json flight-paths-0.3.0.zip *.png
+          git add -- BUILD.txt module.json flight-paths-*.zip *.png
           git commit -qm "Test package for $GITHUB_SHA"
           git push origin HEAD:refs/heads/dev/gothic-preview

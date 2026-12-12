@@ -17,6 +17,10 @@ canvas.flight-paths-picking {cursor:crosshair!important}
   box-shadow:0 0 0 3px #100c0e,0 0 0 4px #805731aa,0 16px 48px 6px #000b;
 }
 .flight-paths-planner *, .flight-paths-planner *::after, .flight-paths-planner *::before {box-sizing:border-box}
+/* A flight drag may end under the HUD. Keep the map interactive until release. */
+.flight-paths-planner.fp-dragging-route.fp-over-target {opacity:.22}
+.flight-paths-planner.fp-dragging-route,
+.flight-paths-planner.fp-dragging-route * {pointer-events:none!important}
 .flight-paths-planner [hidden] {display:none!important}
 .flight-paths-planner :is(button,input,select) {
   font:inherit; margin:0; width:auto; height:auto; min-width:0; min-height:32px; padding:5px 8px;
@@ -106,6 +110,7 @@ canvas.flight-paths-picking {cursor:crosshair!important}
   display:flex;align-items:center;gap:7px;margin-top:11px;color:var(--muted);font-size:.91em
 }
 .flight-paths-planner .fp-points{display:flex;align-items:center;gap:6px;flex:1;min-width:36px;overflow-x:auto;scrollbar-width:thin;padding:2px;position:relative}
+.flight-paths-planner :is(.fp-from strong,.fp-adjust input,.flight-paths-summary dd,.fp-points button){font-variant-numeric:lining-nums tabular-nums}
 .flight-paths-planner .fp-points button{min-height:27px;min-width:27px;border-radius:50%;font:600 1.04em/1 Georgia,serif;padding:3px 5px;flex:none}
 .flight-paths-planner .fp-points.fp-single{flex:none;min-width:31px}
 .flight-paths-planner .fp-distance{flex:1;font-size:.96em;color:#dac0a0;overflow-wrap:anywhere;text-align:center}

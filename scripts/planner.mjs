@@ -106,6 +106,19 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       panel.style.left=Math.round(clamp(left,margin,innerWidth-width-margin))+"px";
       panel.style.top=Math.round(clamp(top,margin,innerHeight-h-margin))+"px";
     }
+    // Keep a dropped marker visible. Respect a panel the user positioned manually.
+    function revealDestination(){
+      if(s.pin || !s.anchor) return;
+      const {width,height:h}=rectOf(panel), pad=36;
+      const edge=document.getElementById("sidebar")?.getBoundingClientRect().left || innerWidth;
+      const focus=center(draft.current), start=center(draft.start);
+      const covers=(left,top,p)=>p.x>=left-pad && p.x<=left+width+pad && p.y>=top-pad && p.y<=top+h+pad;
+      const {left,top}=rectOf(panel);
+      if(!covers(left,top,focus)) return;
+      const options=[Math.min(start.x,focus.x)-width-66,Math.max(start.x,focus.x)+66,10,edge-width-10];
+      const next=options.find(x=>x>=10 && x+width<=edge && !covers(x,top,focus) && !covers(x,top,start));
+      if(next!=null) s.anchor.left=next;
+    }
     function renderStops(){
       const list=field("waypoints"), count=draft.points.length;
       show(field("route"),!draft.empty || s.mode==="next");
@@ -173,7 +186,8 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       } else if (s.busy && s.last) ({r,all}=s.last);
       s.limit=limit;
       const over=r.budgetExceeded;
-      const blocked=!!(error || r.blocked || draft.empty || s.busy || s.mode || s.drag);
+      const pending=["pending","paused"].includes(token.document.movement?.state);
+      const blocked=!!(error || r.blocked || draft.empty || s.busy || s.mode || s.drag || pending);
       write("token-name",token.document.name ?? token.name);
       write("state-name",isAirborne(token)?t.air:t.ground);
       write("current",measure(readPosition(token).elevation));
@@ -188,7 +202,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       write("policy",((r.mode??preference("distanceMode"))==="native"?t.native:t.euclidean)+" · "+measure(r.speed));
       write("range",stop>=0?t.total+" "+measure(all.cost):radius!=null && preference("rangeOverlay") ? t.estimate+" "+measure(radius):"");
       const planned=!!(s.mode||s.drag);
-      const instruction=s.mode==="next"?msg(t.adding,draft.points.length+1):msg(t.edit,draft.index+1);
+      const instruction=s.mode==="next"?msg(t.adding,draft.points.length+(s.drag?0:1)):msg(t.edit,draft.index+1);
       let status=error || (over?t.blocked+" "+measure(-r.remaining):!draft.empty && r.blocked && !r.forecast?r.reason:"");
       if(!status && r.forecast) status=t.turn;
       const problem=!!status && !r.forecast;
@@ -196,7 +210,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
         draft.empty?t.ready:stop>=0?msg(t.pauseHint,stop+1):
           draft.current.land?surface.selectedOptions[0]?.textContent+" · "+t.land:
             draft.points.length>1?msg(t.segment,draft.index+1)+" · "+t.drag:t.drag);
-      write("status",s.busy?t.moving:status);
+      write("status",pending?t.waiting:s.busy?t.moving:status);
       field("status").dataset.state=problem?"blocked":"";
       show(field("trim"),!!limit);
       renderStops();
@@ -244,6 +258,8 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
         x:pos.x-c.x+draft.start.x, y:pos.y-c.y+draft.start.y, elevation:draft.current.elevation
       });
       draft.current.x=Math.round(snapped.x);draft.current.y=Math.round(snapped.y);
+      const r=rectOf(panel);
+      panel.classList.toggle("fp-over-target",e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom);
       s.notice="";queue();
     }
     function beginDrag(e){
@@ -263,8 +279,8 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       } else if(!s.mode && idx>=0) {
         draft.index=idx;dx=marks[idx].x-e.clientX;dy=marks[idx].y-e.clientY;
       } else if(!s.mode && segment && !fromToken){
-        const {index,t}=segment;
-        const p=pointAt(draft.points[index-1]??draft.start,draft.points[index],t);
+        const {index,t:fraction}=segment;
+        const p=pointAt(draft.points[index-1]??draft.start,draft.points[index],fraction);
         p.elevation=Number(p.elevation.toFixed(2));
         if(!draft.insert(index,p)) {s.notice=t.cap;queue();return;}
       } else if(!s.mode && fromToken) {
@@ -272,6 +288,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       }
       s.drag={before,id:e.pointerId,dx,dy,fromToken:!s.mode&&fromToken&&idx<0,
         x:e.clientX,y:e.clientY,quick:draft.points.length===1 && !draft.current.land};
+      panel.classList.add("fp-dragging-route");
       fillSurfaces();syncInputs();
       if(s.mode || segment) previewAt(e);
       queue();
@@ -283,6 +300,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
     }
     function abortGesture(){
       if(s.drag) draft.restore(s.drag.before);
+      panel.classList.remove("fp-dragging-route","fp-over-target");
       s.drag=null; changed();
     }
     function drop(e){
@@ -293,12 +311,16 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       const dragged=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>3;
       if(drag.fromToken && !dragged) return abortGesture();
       if(dragged || s.mode) previewAt(e);
+      panel.classList.remove("fp-dragging-route","fp-over-target");
       s.drag=null;
       const edited=JSON.stringify(draft.points)!==JSON.stringify(drag.before.points);
       if(edited) draft.remember(drag.before);
       changed();
+      if(edited) revealDestination();
+      // Re-enable confirmation at pointerup, including in throttled tabs.
+      if(s.frame){cancelAnimationFrame(s.frame);s.frame=null;}
+      refresh();
       if(edited && dragged && drag.quick && preference("quickFly")) {
-        refresh();
         if(!act("confirm").disabled && !s.resumed) void confirm();
       }
     }
@@ -466,7 +488,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
     if(Math.hypot(c.x-e.clientX,c.y-e.clientY)>Math.max(18,(token.w||60)*canvas.stage.scale.x*.47))return;
     if(open(token))active.beginDrag(e);
   },true);
-  for(const name of ["canvasPan","updateToken","updateCombat","deleteCombat","updateActor","pauseGame",
+  for(const name of ["canvasPan","updateToken","moveToken","pauseToken","stopToken","updateCombat","deleteCombat","updateActor","pauseGame",
     "createActiveEffect","updateActiveEffect","deleteActiveEffect","updateWorldTime","updateSetting","refreshTokenVisibility"]){
     Hooks.on(name,()=>active?.queue());
   }

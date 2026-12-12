@@ -51,7 +51,8 @@ export function wingFrame(part, width, height) {
     if (part.side < 0) w = cut;
     else { x = cut; w = width - cut; }
   }
-  const scale = Math.min(.92 / w, 1.10 / h);
+  // Splitting one image changes the hinge position, never the scale of either half.
+  const scale = Math.min(.92 / (part.split ? width / 2 : w), 1.10 / h);
   if (part.insect) {
     // Narrow translucent gap between the two wings in dragonfly.webp.
     const cut = Math.round(height * .514);

@@ -1,12 +1,19 @@
 # Flight Paths 飞行路径
 
-**0.3.0 哥特风开发版**　适配目标为 Foundry VTT 13.351 和 D&D 5e 5.3.3。开发分支与正式安装渠道独立。浏览器截图基于仿真棋盘，真实世界中的权限、地形、区域和多人同步需在团用环境复测。
+**0.3.1 哥特风开发版**　适配目标为 Foundry VTT 13.351 和 D&D 5e 5.3.3。开发分支与正式安装渠道独立。下方截图来自模拟棋盘。已在本地独立世界用 GM、玩家和旁观者三个客户端验证主要流程，详见[实机记录与复测步骤](docs/qa-0.3.1.md)。
 
-[测试版安装清单](https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/module.json) · [测试版 ZIP](https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/flight-paths-0.3.0.zip) · [最新正式版](https://github.com/TevionL/flight-paths/releases/latest)
+[测试版安装清单](https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/module.json) · [测试版 ZIP](https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/flight-paths-0.3.1.zip) · [最新正式版](https://github.com/TevionL/flight-paths/releases/latest)
 
 将测试版清单的网址粘贴到「附加模块 → 安装模块」的清单栏。也可关闭服务，将 ZIP 内的 `flight-paths` 文件夹放在用户数据的 `Data/modules/` 下。新旧版使用同一模块 ID，建议先用世界副本测试，并备份原模块目录与世界。启用模组后刷新所有客户端。回退时还原备份或换回正式版。
 
 ![飞行计划与可拖动的路线](https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/route.png)
+
+## 0.3.1 修正
+
+- 三维斜距模式下，不足一格的升降按实际距离扣费。区域边界落在格内时，保留地形倍率。场景原生计距不受影响。
+- 跨过区域检查点后会等待 Foundry 自动续飞，遇到真正的截停才保留未完成的路线。整回合撤回时，先步行后起飞的角色也会恢复起飞前的状态。
+- 从 Token 拖向面板的一侧时，面板允许指针穿过。松手后，若另一侧有足够空间，自动定位的面板会避让目的地。手动固定的位置不会被覆盖。
+- 自定义整图的左右两翼共用显示比例。分割线偏离中央时，双翼仍保持原图比例。
 
 ## 第一次飞行
 
@@ -49,5 +56,7 @@ if (token) fp.openPlanner(token);
 ```
 
 GM 可以用 `await fp.setFlightGrant(token, 60, {rounds: 2})` 授权、`await fp.setFlightGrant(token, null)` 撤销，或用 `await fp.setTurnBonus(token, 30)` 增加本回合额度。`await fp.setLandingSurfaces([{name: "钟楼", elevation: 30}])` 会替换本场景额外标高列表。保留原 `preview`、`commit`、`setSceneGround`、`getWings`、`setWings` 和 `configureWings` 入口。
+
+调用 `await fp.commit(token, points, options)` 时，只有实际到达指定终点才返回 `{ok:true}`。若区域或其他移动打断了航线，则返回 `{ok:false, interrupted:true, position, reason}`。区域正在等待其他效果裁决时，本次调用会等待原生移动继续或停止。切换场景会结束等待。
 
 运行 `node --test tests/*.test.mjs`。浏览器检查见 `tests/planner-browser.cjs`。建议在世界副本里用 GM、操作者及旁观者复测直飞、原地升降、停留续飞、降落、普通步行混用、墙体、区域打断、隐藏与断线。当前设计使用精确折线路径，不会自动绕障。多端争抢、跨客户端保留草稿、自动坠落以及地形表面的自动识别未作为已通过能力。
