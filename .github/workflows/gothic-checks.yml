@@ -96,3 +96,59 @@ jobs:
           git add -- BUILD.txt module.json flight-paths-*.zip *.png
           git commit -qm "Test package for $GITHUB_SHA"
           git push origin HEAD:refs/heads/dev/gothic-preview
+      - name: Publish a pinned preview when explicitly requested
+        if: startsWith(github.event.head_commit.message, 'Publish preview v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          subject="$(git log -1 --format=%s)"
+          tag="${subject#Publish preview }"
+          version="$(node -p 'require("./module.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
+          [[ "$tag" == "v$version-preview."* ]]
+          work="$RUNNER_TEMP/flight-release"
+          mkdir -p "$work"
+          git log -1 --format=%b > "$work/notes.md"
+          test -s "$work/notes.md"
+          package="flight-paths-$version.zip"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          python3 - "$RUNNER_TEMP/flight-review/$package" "$work" "$base" "$tag" <<'PY'
+          from copy import copy
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json, sys
+          source, out = map(Path, sys.argv[1:3])
+          base, tag = sys.argv[3:]
+          meta = "flight-paths/module.json"
+          with ZipFile(source) as original:
+              m = json.loads(original.read(meta))
+              m["manifest"] = base + "/module.json"
+              m["download"] = base + "/" + source.name
+              m["readme"] = m["url"] + "/tree/" + tag + "#readme"
+              data = (json.dumps(m, ensure_ascii=False, indent=2) + "\n").encode()
+              (out / "module.json").write_bytes(data)
+              with ZipFile(out / source.name, "w") as release:
+                  for item in original.infolist():
+                      payload = original.read(item)
+                      release.writestr(copy(item), data if item.filename == meta else payload)
+              with ZipFile(out / source.name) as check:
+                  assert check.namelist() == original.namelist()
+                  for name in original.namelist():
+                      assert check.read(name) == (data if name == meta else original.read(name))
+          PY
+          cd "$work"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" module.json "$package" --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Flight Paths $version · 空中交战（预发布）" --notes-file notes.md
+          fi
+          [[ "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" == true ]]
+          for file in module.json "$package"; do
+            curl --retry 5 --retry-all-errors --max-time 40 -fsSL "$base/$file" -o "public-$file"
+            cmp "$file" "public-$file"
+          done
+          unzip -tq "public-$package"
+          unzip -p "public-$package" flight-paths/module.json | cmp public-module.json -
+          echo "Verified anonymous downloads for $tag"
+          sha256sum module.json "$package"
