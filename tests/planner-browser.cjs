@@ -271,7 +271,14 @@ async function review(browser,url,lang){
     assert.match(await page.locator('[data-cost]').textContent(),/25\b/);
     assert.match(await page.locator('[data-remaining]').textContent(),/40\b/);
     assert.ok(await page.locator(action('confirm')).isEnabled());
-    if(lang==='cn') await capture(page,'planner');
+    if(lang==='cn') {
+      await capture(page,'planner');
+      await click('section');
+      assert.ok(await page.locator('[data-plot] circle').count()>=2);
+      assert.match(await page.locator('[data-height-label]').textContent(),/20 ft.*15 ft/);
+      await capture(page,'profile');
+      await click('section');
+    }
     await place('waypoint',120,360,30);
     await place('waypoint',120,600,25);
     await select(1);
@@ -298,6 +305,9 @@ async function review(browser,url,lang){
     await page.waitForTimeout(200);
     await layout(page,lang,'narrow');
     await page.screenshot({path:path.join(output,'narrow-'+lang+'.png'),animations:'disabled'});
+    await page.evaluate(()=>document.documentElement.style.fontSize='24px');
+    await layout(page,lang,'font150');
+    await page.evaluate(()=>document.documentElement.style.fontSize='');
     await page.evaluate(()=>example.api.close());
     assert.equal(await page.locator(panel).count(),0);
     if (lang==='cn') {
@@ -317,6 +327,28 @@ async function review(browser,url,lang){
       await click('confirm');
       assert.deepEqual(await flown(),[[[320,160,25]],[[80,320,30]]],'Resume only the remaining route');
     }
+    if(lang==='cn'){
+      await page.evaluate(()=>{example.api.openPlanner(example.token);});
+      await page.locator('#flight-paths-elevation').fill('130');
+      await page.locator('#flight-paths-elevation').blur();
+      await settle(page);
+      assert.ok(await page.locator(action('confirm')).isDisabled());
+      await click('trim');
+      assert.ok(await page.locator(action('confirm')).isEnabled());
+      await click('undo');
+      assert.equal(await page.locator('#flight-paths-elevation').inputValue(),'130');
+      await click('land');
+      assert.equal(await page.locator('#flight-paths-elevation').inputValue(),'0');
+      await click('confirm');
+      assert.equal(await page.evaluate(()=>example.commits.at(-1).land),true);
+      await page.evaluate(()=>{example.api.openPlanner(example.token);});
+      await click('pick');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator(panel).count(),1);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator(panel).count(),0);
+      assert.equal(await page.locator('.flight-paths-route-overlay').count(),0);
+    }
     assert.deepEqual(errors,[]);
   } catch (e) {
     await page.screenshot({path:path.join(output,'failure-'+lang+'.png')}).catch(()=>{});
@@ -334,6 +366,7 @@ async function main() {
     const url='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
     for(const lang of ['cn','en']) await review(browser,url,lang);
+    await require('./settings-review.cjs')({browser,url,output,startFixture});
     console.log('Planner fixture passed for Chinese and English.');
   } finally {
     await browser?.close();

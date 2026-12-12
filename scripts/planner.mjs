@@ -1,4 +1,5 @@
 import {RouteDraft, equal, copyPosition, closestSegment, pointAt, reachablePrefix, radiusAt} from "./route-model.mjs";
+import {renderProfile} from "./height-profile.mjs";
 import {plannerLabels, markup} from "./planner-view.mjs";
 import {createRouteOverlay} from "./route-overlay.mjs";
 
@@ -99,7 +100,9 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       const offset=Math.min(155,Math.max(66,(token.w||canvas.scene.grid.size||80)*(canvas.stage?.scale?.x||1)*.94));
       const edge=document.getElementById("sidebar")?.getBoundingClientRect().left || innerWidth;
       let left=s.pin?.left ?? (x+width+offset<edge || x-width-offset<0?x+offset:x-width-offset);
-      let top=s.pin?.top ?? y-h*.39;
+      const anchor=s.anchor??={left,top:y-h*.39};
+      if(!s.pin) left=anchor.left;
+      let top=s.pin?.top ?? anchor.top;
       panel.style.left=Math.round(clamp(left,margin,innerWidth-width-margin))+"px";
       panel.style.top=Math.round(clamp(top,margin,innerHeight-h-margin))+"px";
     }
@@ -140,6 +143,18 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       let all={},r={},radius=null,limit=null;
       const origin=draft.points[draft.index-1] ?? draft.start;
       const delta=p.elevation-origin.elevation;
+      const ratio=(canvas.scene.dimensions?.distancePixels || canvas.scene.grid.size/step);
+      const flat=Math.hypot(p.x-origin.x,p.y-origin.y)/ratio;
+      const single=draft.points.length===1;
+      const distance=t.flat+" "+measure(flat)+" · "+t.change+" "+(delta>0?"+":"")+measure(delta);
+      write("segment",distance);
+      show(field("segment"),single && !draft.empty);
+      field("waypoints").classList.toggle("fp-single",single);
+      if(draft.empty){show(field("section"),false);press("section",false);}
+      if(!field("section").hidden){
+        write("height-label",distance);
+        renderProfile(field("plot"),draft,ratio,currentLevel(),measure);
+      }
       let error=stale?t.stale:bad?t.invalid:!eligible?t.failed:"";
       if (!error && !s.busy) {
         try{
@@ -239,7 +254,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       const idx=hit(marks[draft.index])?draft.index:marks.findIndex(m=>hit(m));
       const segment=!s.mode && idx<0 ? closestSegment([origin,...marks],pointer):null;
       const fromToken=hit(origin,Math.max(22,((token.w??60)*canvas.stage.scale.x)/2));
-      if(!s.mode && idx<0 && !segment && !fromToken) return;
+      if(!s.mode && idx<0 && !segment && (!fromToken || !draft.empty)) return;
       endEvent(e);
       const before=draft.snapshot();
       let dx=0,dy=0;
@@ -352,6 +367,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
         if(surface.options.length>1 && field("levels").hidden) return actions.levels();
         setMode(null);editHeight(currentLevel(),{land:true});
       },
+      section(){toggle(field("section"),"section");},
       levels(){toggle(field("levels"),"levels");syncInputs();},
       align(){
         const visible=[...(game.user.targets??[])].filter(a=>a!==token && a.visible && !a.isPreview && (!a.document.hidden || game.user.isGM));
@@ -396,7 +412,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       movePanel();
     });
     on(heading,"lostpointercapture",()=>{s.handle=null;});
-    on(heading,"dblclick",()=>{s.pin=null;movePanel();});
+    on(heading,"dblclick",()=>{s.pin=null;s.anchor=null;movePanel();});
     on(document,"pointerdown",beginDrag,{capture:true});
     on(document,"pointermove",moving,{capture:true});
     on(document,"pointerup",drop,{capture:true});
@@ -422,7 +438,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
         endEvent(e);actions.remove();
       }
     },{capture:true});
-    on(window,"resize",queue);
+    on(window,"resize",()=>{s.anchor=null;queue();});
     s.resizer=new ResizeObserver(movePanel);s.resizer.observe(panel);
     Object.assign(s,{queue,fillSurfaces,beginDrag});
     fillSurfaces();syncInputs();setMode(null);refresh();

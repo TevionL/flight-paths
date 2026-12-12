@@ -107,6 +107,10 @@ canvas.flight-paths-picking {cursor:crosshair!important}
 }
 .flight-paths-planner .fp-points{display:flex;align-items:center;gap:6px;flex:1;min-width:36px;overflow-x:auto;scrollbar-width:thin;padding:2px;position:relative}
 .flight-paths-planner .fp-points button{min-height:27px;min-width:27px;border-radius:50%;font:600 1.04em/1 Georgia,serif;padding:3px 5px;flex:none}
+.flight-paths-planner .fp-points.fp-single{flex:none;min-width:31px}
+.flight-paths-planner .fp-distance{flex:1;font-size:.96em;color:#dac0a0;overflow-wrap:anywhere;text-align:center}
+.flight-paths-planner .fp-profile{border:1px solid #61422f;margin-top:8px;padding:8px 10px 0;background:#100b0fc4}
+.flight-paths-planner .fp-profile svg{display:block;width:100%;height:auto}
 .flight-paths-planner .fp-itinerary .fp-stop{min-height:28px;font-size:.98em}
 .flight-paths-planner .fp-itinerary .fp-icon{min-width:26px;min-height:27px;background:none;border:none;box-shadow:none}
 .flight-paths-planner .fp-budget{
@@ -161,6 +165,21 @@ canvas.flight-paths-picking {cursor:crosshair!important}
   .flight-paths-planner .fp-pair{flex-wrap:wrap}
   .flight-paths-planner .fp-itinerary{gap:4px}
   .flight-paths-planner [data-focus]{display:none}
+  .flight-paths-planner .flight-paths-utilities button{padding-inline:4px;gap:4px;font-size:.9em}
+  .flight-paths-planner .flight-paths-utilities button:not(.fp-icon) i{display:none}
+  .flight-paths-planner .fp-distance{font-size:.91em;line-height:1.4}
+  .flight-paths-planner .fp-itinerary .fp-stop{padding-inline:5px}
+  .flight-paths-planner .fp-itinerary .fp-stop i{display:none}
+  .flight-paths-planner .fp-itinerary{flex-wrap:wrap}
+  .flight-paths-planner .fp-subtitle{font-size:.86em;gap:5px}
+  .flight-paths-planner .flight-paths-heading h2{font-size:1.48em}
+  .flight-paths-planner .flight-paths-tools .flight-paths-route-button{font-size:min(.945em,6cqi)}
+  .flight-paths-planner .fp-from span,.flight-paths-planner .fp-target label{white-space:normal}
+  .flight-paths-planner .fp-land button{min-height:30px}
+  .flight-paths-planner .fp-itinerary .fp-points:not(.fp-single){min-width:64px}
+  .flight-paths-planner .fp-track{margin-top:6px}
+  .flight-paths-planner .flight-paths-summary dt{font-size:.83em}
+  .flight-paths-planner .fp-target .fp-adjust{grid-template-columns:28px minmax(0,1fr) 28px}
   .flight-paths-planner .fp-grants label{min-width:70px}
   .flight-paths-planner .fp-target label{flex-wrap:wrap}
   .flight-paths-planner .flight-paths-tools{grid-template-columns:1fr;margin-top:9px}

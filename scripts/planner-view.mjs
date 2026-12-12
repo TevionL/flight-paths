@@ -1,4 +1,5 @@
 const labels={
+  flat:["水平","Planar"], change:["高差","Δ height"], section:["高度剖面","Height profile"],heightLabel:["场景高度","Elevation"],ghost:["示意","Sketch"],
   title:["飞行计划","Flight plan"], close:["关闭飞行计划","Close flight plan"],
   hud:["规划飞行","Plan flight"], current:["当前高度","Current height"], target:["目标高度","Target height"],
   up:["升高一格","Ascend one step"], down:["降低一格","Descend one step"],
@@ -72,9 +73,11 @@ export function markup(t,{canEdit,isGM}){
         ${button('waypoint',t.waypoint,'circle-plus','flight-paths-route-button')}
       </div>
       <div data-route hidden>
-        <div class="fp-itinerary"><span data-focus></span><div class="fp-points" data-waypoints role="group" aria-label="${t.route}"></div>
+        <div class="fp-itinerary"><span data-focus></span><div class="fp-points" data-waypoints role="group" aria-label="${t.route}"></div><span class="fp-distance" data-segment></span>
+        ${icon('section',t.section,'chart-line')}
         ${button('stop',t.stop,'pause','fp-stop')}${icon('remove',t.remove,'trash-can')}</div>
       </div>
+      <div data-section class="fp-profile" hidden><div class="fp-caption"><span>${t.section}</span><span data-height-label></span></div><svg width="100%" viewBox="0 0 354 86" role="img" aria-label="${t.section}" data-plot></svg></div>
       <div class="fp-budget">
         <dl class="flight-paths-summary">
           <div><dt>${t.spent}</dt><dd data-spent></dd></div>
