@@ -43,6 +43,21 @@ jobs:
             exit 1
           fi
           tag="v$version"
+          notes="$RUNNER_TEMP/flight-paths-usage.md"
+          grep -qx '<!-- release-summary-end -->' README.md
+          awk 'NR <= 2 {next} /^<!-- release-summary-end -->$/ {exit} {print}' README.md > "$notes"
+          test -s "$notes"
+          echo "[路线编辑、翼型和空战设置](https://github.com/$GITHUB_REPOSITORY#readme)" >> "$notes"
+
+          # An explicit docs-only update may change only the current stable release body.
+          if [[ "$(git log -1 --format=%s)" == "Refresh usage for $tag" ]]; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$tag" ]]
+            gh release edit "$tag" --notes-file "$notes"
+            gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/flight-release-body.md"
+            node -e 'const fs=require("node:fs"); const read=p=>fs.readFileSync(p,"utf8").replace(/\r/g,"").trim(); require("node:assert/strict").equal(read(process.argv[1]),read(process.argv[2]))' "$notes" "$RUNNER_TEMP/flight-release-body.md"
+            echo "Verified usage for $tag"
+            exit 0
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
             exit 0
@@ -59,25 +74,7 @@ jobs:
           unzip -p "$assets/flight-paths-$version.zip" flight-paths/module.json | cmp module.json -
 
           gh release create "$tag" "$assets/module.json" "$assets/flight-paths-$version.zip" \
-            --target "$GITHUB_SHA" --latest --title "Flight Paths $tag · 飞行路径与空中交战" --notes-file - <<'NOTES'
-          适配 Foundry VTT 13.351 和 D&D 5e 5.3.3。
-
-          - 双方在回合结束后继续空中缠斗，支持一对多交战和主对手选择。演出不改变占格、移动消耗或生命值。
-          - 公开近战可使用原生 D&D 5e 或 Midi-QOL 的判定结果。GM 也可以在哥特风 Token HUD 中手动播放交锋。
-          - 支持三维航线、高度剖面、停留续飞、七种翼型和自定义翼图。
-
-          ### 安装或更新
-
-          在 Foundry 的「附加模块 → 安装模块」中粘贴下方清单。已使用正式版清单的用户可直接检查更新。已安装同版本号预发布包的用户如需切换正式渠道，请备份后用正式清单重装。
-
-          ```text
-          https://github.com/TevionL/flight-paths/releases/latest/download/module.json
-          ```
-
-          GM 可在「配置飞行路径 → 空中交战」启用功能。让双方加入同一场战斗并起飞后，指定对手，右键自己的 Token，点击羽毛并展开「空中交战」。
-
-          [中文使用说明](https://github.com/TevionL/flight-paths#readme) · [实测与限制](https://github.com/TevionL/flight-paths/blob/v0.4.0/docs/qa-0.4.0.md)
-          NOTES
+            --target "$GITHUB_SHA" --latest --title "Flight Paths $tag · 飞行路径与空中交战" --notes-file "$notes"
 
       - name: Verify public installer downloads
         shell: bash
