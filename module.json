@@ -1,8 +1,8 @@
 {
   "id": "flight-paths",
   "title": "Flight Paths · 飞行路径",
-  "description": "Plan three-dimensional flights, stop and resume at waypoints, and animate fantasy wings through a gothic Token HUD. Development build / 哥特飞行开发版。",
-  "version": "0.3.1",
+  "description": "Plan flights and stage ongoing aerial duels from a gothic Token HUD. Preview / 哥特飞行与空中缠斗开发版。",
+  "version": "0.4.0",
   "authors": [
     {
       "name": "TevionL",
@@ -13,7 +13,7 @@
   "readme": "https://github.com/TevionL/flight-paths/tree/dev/gothic-flight#readme",
   "bugs": "https://github.com/TevionL/flight-paths/issues",
   "manifest": "https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/module.json",
-  "download": "https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/flight-paths-0.3.1.zip",
+  "download": "https://raw.githubusercontent.com/TevionL/flight-paths/dev/gothic-preview/flight-paths-0.4.0.zip",
   "compatibility": {
     "minimum": "13.351",
     "verified": "13.351",
@@ -37,7 +37,8 @@
   ],
   "styles": [
     "styles/flight.css",
-    "styles/settings.css"
+    "styles/settings.css",
+    "styles/aerial.css"
   ],
   "languages": [
     {

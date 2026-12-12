@@ -32,7 +32,9 @@ jobs:
           sudo apt-get install -y -qq fonts-noto-cjk
       - name: Check the HUD, route editor and responsive layout
         if: ${{ !cancelled() }}
-        run: node tests/planner-browser.cjs
+        run: |
+          node tests/planner-browser.cjs
+          node tests/aerial-ui.browser.cjs
       - name: Capture review images
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -85,9 +87,11 @@ jobs:
             git fetch --depth=1 origin refs/heads/dev/gothic-preview
             git reset --soft FETCH_HEAD
             # Keep the previously distributed preview install link working.
-            if git cat-file -e FETCH_HEAD:flight-paths-0.3.0.zip; then
-              git restore --source=FETCH_HEAD --staged --worktree -- flight-paths-0.3.0.zip
-            fi
+            for old in flight-paths-0.3.0.zip flight-paths-0.3.1.zip; do
+              if git cat-file -e "FETCH_HEAD:$old"; then
+                git restore --source=FETCH_HEAD --staged --worktree -- "$old"
+              fi
+            done
           fi
           git add -- BUILD.txt module.json flight-paths-*.zip *.png
           git commit -qm "Test package for $GITHUB_SHA"

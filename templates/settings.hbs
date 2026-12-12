@@ -1,5 +1,5 @@
 <div class="flight-settings-body">
-  {{#if worldAccess}}
+  {{#if showTabs}}
   <nav class="flight-settings-nav tabs">
     {{#each tabs}}
     <button type="button" class="{{#if active}}active{{/if}}" data-action="tab" data-group="flight" data-tab="{{id}}" aria-pressed="{{active}}">
@@ -151,6 +151,9 @@
         </details>
       {{/if}}
     </section>
+  {{/if}}
+  {{#if hasAerial}}
+    <section class="flight-settings-panel tab {{#if active.aerial}}active{{/if}}" data-group="flight" data-tab="aerial" data-aerial-settings></section>
   {{/if}}
   {{#unless tokenEditor}}
     <section class="flight-settings-panel tab {{#if active.display}}active{{/if}}" data-group="flight" data-tab="display">

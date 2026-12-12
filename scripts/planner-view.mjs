@@ -40,7 +40,7 @@ export function plannerLabels(){
   return Object.fromEntries(Object.entries(labels).map(([key,pair])=>[key,pair[i]]));
 }
 
-export function markup(t,{canEdit,isGM}){
+export function markup(t,{canEdit,isGM,aerial=false}){
   const button=(action,label,icon='',cls='',hide=false)=>`<button type="button" class="${cls}" data-flight-action="${action}" title="${label}" aria-label="${label}">${icon?`<i aria-hidden="true" class="fa-solid fa-${icon}"></i>`:''}${hide?'':`<span>${label}</span>`}</button>`;
   const icon=(action,label,name)=>button(action,label,name,'fp-icon',true);
   return `<div class="fp-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -104,6 +104,7 @@ export function markup(t,{canEdit,isGM}){
         <div class="fp-pair"><small>${t.indefinite}</small>${button('revoke',t.revoke)}</div>
         <div class="fp-pair"><label>${t.bonus}<input type="number" step="any" value="0" data-bonus></label>${button('apply',t.apply)}</div>
       </div>`:''}
+      ${aerial?'<section class="fp-aerial" data-aerial hidden></section>':''}
       <footer class="flight-paths-actions">
         ${button('confirm',t.flight,'','flight-paths-primary')}
       </footer>

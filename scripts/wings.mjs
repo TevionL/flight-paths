@@ -6,6 +6,26 @@ const pendingTextures = new Map();
 const settled = new WeakMap();
 let configuration;
 let ticker;
+let pausedAt;
+let pausedTime = 0;
+
+// Keep the independent beats and scheduled strokes on the same local clock.
+// A pause must not turn every creature's next stroke into a simultaneous one.
+function wingNow() {
+  const now = performance.now();
+  if (globalThis.game?.paused) pausedAt ??= now;
+  else if (pausedAt != null) {
+    pausedTime += now - pausedAt;
+    pausedAt = undefined;
+  }
+  return (pausedAt ?? now) - pausedTime;
+}
+
+/** A transient display offset, never a change to the Token's saved appearance. */
+export function setAerialWingPose(token, pose) {
+  const entry = wings.get(token);
+  if (entry) entry.aerial = pose;
+}
 
 export function installWings({
   isAirborne = () => false,
@@ -34,7 +54,7 @@ export function refreshWings() {
 /** Local visual cues never change the committed position or flight state. */
 export function noteWingMotion(token, phase) {
   if (!configuration || !token) return;
-  const now = performance.now();
+  const now = wingNow();
   const arriving = phase === "hover" || phase === "settle" || phase === "land";
   if (arriving) settled.set(token, token.document.movement?.id);
   else settled.delete(token);
@@ -53,8 +73,8 @@ function getEffectiveMotionMode() {
 
 function tokenCanDisplayWings(token) {
   const mesh = token.mesh;
-  return token.visible && mesh?.visible && mesh.renderable && mesh.alpha > 0
-    && (!token.document.hidden || game.user.isGM) && !token.detectionFilter;
+  return token.visible && token.renderable !== false && mesh?.visible && mesh.renderable && mesh.alpha > 0
+    && (!(token.document.hidden || token.document.isSecret) || game.user.isGM) && !token.detectionFilter;
 }
 
 function isFlying(token) {
@@ -64,7 +84,7 @@ function isFlying(token) {
     && (!settled.has(token) || settled.get(token) !== movement.id);
 }
 
-function synchronizeWings(token, phase, now = performance.now()) {
+function synchronizeWings(token, phase, now = wingNow()) {
   if (!token || !configuration) return;
   let entry = wings.get(token);
   const airborne = Boolean(configuration.isAirborne(token));
@@ -112,7 +132,9 @@ function createWings(token, parent, style, signature, mode, now) {
   void loadPair(entry);
   if (!ticker) {
     ticker = globalThis.canvas.app.ticker;
-    ticker.add(tickWings, undefined, PIXI.UPDATE_PRIORITY.OBJECTS - 1);
+    // Read the final visible mesh, after the optional aerial pose and perception.
+    const priority = PIXI.UPDATE_PRIORITY.PERCEPTION ?? PIXI.UPDATE_PRIORITY.OBJECTS;
+    ticker.add(tickWings, undefined, priority - 1);
   }
   return entry;
 }
@@ -154,7 +176,7 @@ async function loadPair(entry) {
       entry.visuals.push({wing, frame, part, crop: cropped ? texture : null});
       entry.parent.addChild(wing);
     }
-    updateWings(entry, performance.now());
+    updateWings(entry, wingNow());
   } catch (error) {
     if (!active()) return;
     releaseVisuals(entry);
@@ -178,7 +200,7 @@ function loadWingTexture(path) {
 }
 
 function tickWings() {
-  const now = performance.now();
+  const now = wingNow();
   const mode = getEffectiveMotionMode();
   for (const entry of wings.values()) {
     if (entry.mode !== mode) synchronizeWings(entry.token, undefined, now);
@@ -203,7 +225,7 @@ function updateWings(entry, now) {
   const duration = style.preset === "heavy" ? 295 : style.preset === "light" ? 145 : 210;
   const time = Math.max(0, Math.min(1, (now - entry.openingStartedAt) / duration));
   const eased = time * time * (3 - 2 * time);
-  entry.opening = mode === "static" ? entry.targetOpening
+  entry.opening = mode === "static" || (game.paused && !entry.opening) ? entry.targetOpening
     : entry.fromOpening + (entry.targetOpening - entry.fromOpening) * eased;
   if (!open && entry.opening <= 0) {
     removeWings(token);
@@ -217,8 +239,9 @@ function updateWings(entry, now) {
   }
   const clock = mode === "animate" ? entry.clock : null;
   if (clock) advanceClock(clock, style, now, flying);
-  const body = Math.min(token.w, token.h);
-  const rotation = mesh.rotation;
+  const aerial = clock && !flying ? entry.aerial : null;
+  const body = Math.min(token.w, token.h) * (aerial?.scale ?? 1);
+  const rotation = mesh.rotation + (aerial?.turn ?? 0);
   const sine = Math.sin(rotation);
   const cosine = Math.cos(rotation);
 
@@ -230,9 +253,9 @@ function updateWings(entry, now) {
     wing.anchor.set(root.x, root.y);
     wing.position.set(mesh.position.x + body * (pose.x * cosine - pose.y * sine),
       mesh.position.y + body * (pose.x * sine + pose.y * cosine));
-    wing.rotation = rotation + pose.rotation;
+    wing.rotation = rotation + pose.rotation + part.side * (aerial?.flap ?? 0);
     const scale = body * frame.scale;
-    wing.scale.set(scale * pose.scaleX, scale * pose.scaleY);
+    wing.scale.set(scale * pose.scaleX * (aerial?.spread ?? 1), scale * pose.scaleY);
     wing.alpha = mesh.alpha * pose.alpha;
     wing.elevation = mesh.elevation;
     wing.sortLayer = mesh.sortLayer;

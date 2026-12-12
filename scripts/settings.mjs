@@ -4,7 +4,7 @@ import {mountWingPreview} from "./wing-preview.mjs";
 
 const COPY = {
   zh: {
-    title:"飞行路径设置", open:"配置飞行路径", menuHint:"配置移动、动作、翼型和本机显示。", tokenTitle:"翅膀外观",
+    title:"飞行路径设置", open:"配置飞行路径", menuHint:"配置移动、动作、翼型、空中交战和本机显示。", tokenTitle:"翅膀外观", aerial:"空中交战",
     movement:"移动规则", motion:"飞行节奏", wings:"默认翼效", display:"本机显示",
     rules:"世界规则", distance:"飞行距离", euclidean:"真实斜距", native:"沿用场景测距", groundElevation:"默认地面标高",
     distanceHint:"真实斜距按每段的空间直线长度计算。例如水平 20 尺、上升 15 尺，斜飞消耗 25 尺。地形可能增加消耗。",
@@ -40,7 +40,7 @@ const COPY = {
     save:"保存", reset:"恢复默认", invalidValue:"请填写允许范围内的有效数值。", saved:"飞行设置已保存。", restored:"已恢复默认翼效。"
   },
   en: {
-    title:"Flight Paths settings", open:"Configure Flight Paths", menuHint:"Adjust rules, motion, wings and local display.", tokenTitle:"Wings",
+    title:"Flight Paths settings", open:"Configure Flight Paths", menuHint:"Adjust flight rules, motion, wings, aerial combat and local display.", tokenTitle:"Wings", aerial:"Aerial combat",
     movement:"Movement", motion:"Timing", wings:"Wings", display:"Display",
     rules:"World rules", distance:"Flight measurement", euclidean:"3D distance", native:"Scene measurement", groundElevation:"Default ground elevation",
     distanceHint:"3D distance follows the length of each segment. Flying 20 ft across and 15 ft up costs 25 ft before terrain adjustments.",
@@ -90,7 +90,7 @@ const WING_FIELDS = [
   ["frequency",0.1,3,0.05],["beat",0,2.5,0.05],["beatInterval",1,20,0.25],["phase",0,180,1],["fold",0,1,0.01]
 ];
 const WING_IMAGES = [["imageLeft","left"],["imageRight","right"]];
-const ICONS = {movement:"fa-route", motion:"fa-gauge-high", wings:"fa-feather", display:"fa-eye"};
+const ICONS = {movement:"fa-route", motion:"fa-gauge-high", wings:"fa-feather", aerial:"fa-dragon", display:"fa-eye"};
 const choose = (options,value,t) => options.map(key => ({value:key, label:t[key] ?? key, selected:key===value}));
 const number = value => Number(value.toFixed(3)).toString();
 const safeSource = path => !!path && !/^(?:data|javascript|vbscript|file|[a-z]):|^\\\\/iu.test(path.trim());
@@ -101,7 +101,7 @@ function eligibleNpc(token, scene, moduleId) {
     && !d.getFlag(moduleId,"appearance") && !d.getFlag(moduleId,"wings");
 }
 
-export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setTokenAppearance, normalizeAppearance}) {
+export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setTokenAppearance, normalizeAppearance, aerial}) {
   const {ApplicationV2, HandlebarsApplicationMixin} = foundry.applications.api;
   const setting = key => game.settings.get(moduleId,key);
   const range = key => game.settings.settings.get(moduleId+"."+key)?.range ?? {};
@@ -154,12 +154,15 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
       const wingsVisible = worldAccess || tokenEditor;
       const tab = this.tabGroups.flight ?? (worldAccess ? "movement" : "display");
       this.tabGroups.flight = tab;
-      const tabs = Object.entries(ICONS).map(([id,icon])=>({id,icon:"fa-solid "+icon,label:t[id],active:id===tab}));
+      const hasAerial = !tokenEditor && !!aerial?.mountSettings;
+      const tabs = Object.entries(ICONS)
+        .filter(([id])=>id==="aerial" ? hasAerial : worldAccess || id==="display")
+        .map(([id,icon])=>({id,icon:"fa-solid "+icon,label:t[id],active:id===tab}));
       const motion = worldAccess ? MOTION.map(([key,label])=>({key,label:t[label],value:setting(key),...range(key)})) : [];
       const a = wingsVisible ? normalizeAppearance(tokenEditor ? getTokenAppearance(this.token) : setting("wingDefaults")) : null;
       const fields = a ? WING_FIELDS.map(([key,min,max,step])=>({key,min,max,step,label:t[key],value:a[key]})) : [];
       return {
-        t, tokenEditor, worldAccess, wingsVisible, tabs, active:{[tab]:true},
+        t, tokenEditor, worldAccess, wingsVisible, tabs, hasAerial, showTabs:!tokenEditor && tabs.length>1, active:{[tab]:true},
         hasScene:!!this.scene, sceneName:this.scene?.name, batchCount:this._npcs.length,
         batchNames:this._npcs.map(n=>n.name).join(", "),
         ground:worldAccess ? setting("groundElevation") : 0,
@@ -185,6 +188,8 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
       this._observer?.disconnect();
       this._preview?.destroy();
       this._preview = null;
+      this._aerial?.destroy();
+      this._aerial = null;
       cancelAnimationFrame(this._animation);
       clearTimeout(this._delay);
     }
@@ -199,6 +204,9 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
       this._dispose();
       this.element.noValidate = true;
       const body = this._q(".flight-settings-body");
+      const aerialPanel = this._q("[data-aerial-settings]");
+      if (aerialPanel) this._aerial = aerial.mountSettings(aerialPanel,
+        (input,message)=>this._invalid("aerial",input,message));
       if (this._q("[data-surface-list]")) for (const surface of getSceneSurfaces(this.scene)) this._addSurface(surface);
       const wingFields = this._q("[data-wing-fields]");
       if (wingFields) {
@@ -462,6 +470,8 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
           updates.set("wingMotion",this._field("wingMotion").value);
           for (const key of ["rangeOverlay","quickFly","reduceMotion"]) updates.set(key,this._field(key).checked);
         }
+        // Validate all tabs before writing anything. Only edited aerial fields are saved.
+        const saveAerial = this._aerial?.prepareSave();
         if (this.token) await setTokenAppearance(this.token,a);
         for (const [key,value] of updates) {
           if (JSON.stringify(setting(key))!==JSON.stringify(value)) await game.settings.set(moduleId,key,value);
@@ -469,6 +479,7 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
         if (surfaces && JSON.stringify(getSceneSurfaces(this.scene))!==JSON.stringify(surfaces)) {
           await setLandingSurfaces(surfaces,this.scene);
         }
+        await saveAerial?.();
         if (batch && game.user.isGM && a) {
           const targets = this._npcs.filter(token=>eligibleNpc(token,this.scene,moduleId));
           if (targets.length) await this.scene.updateEmbeddedDocuments("Token",targets.map(token=>({
@@ -499,6 +510,17 @@ export function registerSettingsMenu({moduleId, styles, getTokenAppearance, setT
   game.settings.registerMenu(moduleId,"configuration",{
     name:t.title,label:t.open,hint:t.menuHint,icon:"fa-solid fa-feather",type:FlightSettings,restricted:false
   });
+  if (aerial) aerial.openSettings = async () => {
+    const open = foundry.applications.instances?.get?.("flight-paths-settings");
+    if (open instanceof FlightSettings && open.rendered) {
+      open.changeTab("aerial","flight");
+      open.bringToFront();
+      return;
+    }
+    const app = new FlightSettings();
+    app.tabGroups.flight = "aerial";
+    await app.render({force:true});
+  };
 
   return {
     async configureWings(token) {

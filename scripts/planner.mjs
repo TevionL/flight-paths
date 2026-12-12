@@ -14,7 +14,7 @@ const msg=(s,n)=>s.replace("#",String(n));
 
 export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,configureWings,
   getLandingSurfaces,canConfigureWings=()=>game.user.isGM,isAirborne=()=>false,
-  getFlightGrant,setFlightGrant,setTurnBonus}) {
+  getFlightGrant,setFlightGrant,setTurnBonus,aerial}) {
   let active;
   // Private, short-lived drafts. Never stored in world flags or sent to other clients.
   const continuations=new Map();
@@ -42,7 +42,7 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
     panel.className="flight-paths-planner";
     panel.setAttribute("role","region");
     panel.setAttribute("aria-labelledby","flight-paths-planner-title");
-    panel.innerHTML=markup(t,{isGM:game.user.isGM,canEdit:canConfigureWings(token) && !!configureWings});
+    panel.innerHTML=markup(t,{isGM:game.user.isGM,canEdit:canConfigureWings(token) && !!configureWings,aerial:!!aerial?.mountPlanner});
     document.body.append(panel);
     const s=active={token,panel,board,abort:new AbortController(),overlay:createRouteOverlay(token),
       busy:false,mode:null,drag:null,pin:null,resumed:!!resumable,notice:resumable?t.continued:""};
@@ -100,6 +100,18 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       const offset=Math.min(155,Math.max(66,(token.w||canvas.scene.grid.size||80)*(canvas.stage?.scale?.x||1)*.94));
       const edge=document.getElementById("sidebar")?.getBoundingClientRect().left || innerWidth;
       let left=s.pin?.left ?? (x+width+offset<edge || x-width-offset<0?x+offset:x-width-offset);
+      // Pick an unobstructed side once. Never chase a moving opponent with the window.
+      const other=!s.pin && !s.anchor && s.aerial?.opponent?.();
+      if(other?.center) {
+        const target=canvas.clientCoordinatesFromCanvas(other.center);
+        const radius=t=>Math.max(36,(t.w||canvas.scene.grid.size||80)*(canvas.stage?.scale?.x||1)/2+9);
+        const pad=radius(other);
+        if(target.x+pad>left && target.x-pad<left+width) {
+          const before=Math.min(x-radius(token),target.x-pad)-width;
+          const after=Math.max(x+radius(token),target.x+pad);
+          left=[before,after].find(pos=>pos>=margin && pos+width<=edge-margin) ?? left;
+        }
+      }
       const anchor=s.anchor??={left,top:y-h*.39};
       if(!s.pin) left=anchor.left;
       let top=s.pin?.top ?? anchor.top;
@@ -215,7 +227,8 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       show(field("trim"),!!limit);
       renderStops();
       const frozen=!!s.busy;
-      for(const c of panel.querySelectorAll("button,input,select")) c.disabled=frozen;
+      for(const c of panel.querySelectorAll(":is(button,input,select):not([data-aerial] *)")) c.disabled=frozen;
+      s.aerial?.setBusy(frozen);
       act("close").disabled=false;
       act("pick").disabled ||= !board;
       act("waypoint").disabled ||= !board || bad || draft.empty || draft.hasDuplicate || draft.points.length>=64;
@@ -450,7 +463,10 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
       if(s.busy || e.isComposing || (canEditHere(e.target) && !panel.contains(e.target)))return;
       if(e.key==="Escape"){
         endEvent(e);
-        if(s.mode || s.drag)abortGesture();else close();
+        if(s.mode || s.drag)abortGesture();
+        else if(!s.aerial?.collapse())close();
+      }else if(e.target.closest?.("[data-aerial]")){
+        return;
       }else if(!s.drag && e.key==="Enter" && !e.target.closest?.("button,select") &&
         (![...panel.querySelectorAll("input")].includes(e.target)||e.target===height||e.target===agl)){
         endEvent(e);void confirm();
@@ -463,6 +479,11 @@ export function installPlanner({canOpen,preview,commit,getGroundElevation=()=>0,
     on(window,"resize",()=>{s.anchor=null;queue();});
     s.resizer=new ResizeObserver(movePanel);s.resizer.observe(panel);
     Object.assign(s,{queue,fillSurfaces,beginDrag});
+    if(aerial?.mountPlanner) {
+      s.aerial=aerial.mountPlanner(field("aerial"),token,{signal,measure,onOpen(){
+        if(s.mode || s.drag)abortGesture();
+      }});
+    }
     fillSurfaces();syncInputs();setMode(null);refresh();
     return true;
   }

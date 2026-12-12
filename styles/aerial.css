@@ -1,0 +1,255 @@
+/* Extra controls live inside the existing planner and settings applications. */
+.flight-paths-planner .fp-body:has(.fp-aerial:not([hidden])) {scroll-padding-bottom:5em}
+.flight-paths-planner .fp-body:has(.fp-aerial:not([hidden])) .flight-paths-actions {
+  position:sticky;
+  bottom:-20px;
+  z-index:2;
+  padding-block:9px 20px;
+  margin-block:-9px -20px;
+  background:linear-gradient(transparent,#170f14 9px,#170f14);
+}
+.flight-paths-planner .fp-aerial {
+  margin:0 0 11px;
+  border:1px solid #775436;
+  border-radius:3px;
+  background:radial-gradient(ellipse at 0 0,#411d23a8,transparent 74%),#100c0fc9;
+  font-size:.94em;
+}
+.flight-paths-planner [data-flight-action="aerial"] {
+  width:100%;
+  display:flex;
+  align-items:center;
+  background:linear-gradient(#3e292c66,#21141766);
+  border:none;
+  padding:7px 10px;
+  gap:9px;
+  color:#f0d4a5;
+  border-radius:2px;
+}
+.flight-paths-planner [data-flight-action="aerial"] strong {
+  font:600 1.07em/1.45 var(--serif);
+  letter-spacing:.04em;
+}
+.flight-paths-planner [data-flight-action="aerial"] .fa-dragon {
+  color:#edbd80;
+  font-size:1.08em;
+  filter:drop-shadow(0 0 6px #b71430);
+}
+.flight-paths-planner [data-flight-action="aerial"] [data-air="summary"] {
+  flex:1;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  text-align:right;
+  color:var(--muted);
+  font-size:.94em;
+}
+.flight-paths-planner [data-flight-action="aerial"][aria-expanded="true"] .fa-chevron-down {
+  transform:rotate(180deg);
+}
+.flight-paths-planner .fp-air-linked [data-air="summary"] {color:#ffd694}
+.flight-paths-planner .fp-air-linked [data-air="summary"]::before {
+  content:"";
+  display:inline-block;
+  width:6px;
+  height:6px;
+  margin:0 7px 2px 2px;
+  transform:rotate(45deg);
+  background:#bb3043;
+  box-shadow:0 0 0 1px #cf975a,0 0 7px #bb3043af;
+}
+.flight-paths-planner #fp-aerial-drawer,
+.flight-paths-planner [data-air="pair"] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+}
+.flight-paths-planner #fp-aerial-drawer {
+  padding:10px;
+  border-top:1px solid #75563b80;
+}
+.flight-paths-planner .fp-aerial p {
+  color:var(--muted);
+  font-size:.94em;
+  line-height:1.5;
+  margin:0;
+  overflow-wrap:anywhere;
+}
+.flight-paths-planner .fp-aerial .flight-paths-summary {padding:4px 0}
+.flight-paths-planner .fp-aerial .flight-paths-summary div {display:flex;flex-direction:column;justify-content:space-between}
+.flight-paths-planner .fp-aerial .fp-air-line,
+.flight-paths-planner .fp-aerial .fp-air-line label {
+  display:flex;
+  gap:9px;
+  align-items:center;
+  min-width:0;
+}
+.flight-paths-planner .fp-aerial .fp-air-line label {flex:1;white-space:nowrap}
+.flight-paths-planner .fp-aerial .fp-air-line b {font-weight:500;color:var(--gold)}
+.flight-paths-planner .fp-aerial .fp-air-actions {
+  display:grid;
+  align-items:stretch;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr));
+  gap:6px;
+}
+.flight-paths-planner .fp-aerial .fp-air-actions button {
+  white-space:normal;
+  line-height:1.4;
+  padding-inline:6px;
+}
+.flight-paths-planner .fp-air-actions [data-aerial-action="pin"] {grid-column:1/-1}
+.flight-paths-planner .fp-aerial .fp-air-cue {
+  padding-top:9px;
+  border-top:1px solid #72513470;
+}
+.flight-paths-planner .fp-aerial [data-aerial-action="engage"] {
+  border-color:#ad7e48;
+  background:linear-gradient(#6c2231,#42141c);
+}
+.flight-paths-planner .fp-aerial [data-aerial-action="engage"]:enabled:hover {
+  background:linear-gradient(#892838,#591523);
+}
+.flight-paths-planner .fp-aerial .fp-air-check {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:#e8c69d;
+  cursor:pointer;
+}
+.flight-paths-planner .fp-aerial input[type=checkbox] {
+  width:1.1em;
+  height:1.1em;
+  min-height:0;
+  flex:none;
+  display:block;
+  appearance:auto;
+  accent-color:#942134;
+  cursor:pointer;
+}
+.flight-paths-planner .fp-aerial input[type=checkbox]::before {content:none}
+.flight-paths-planner .fp-aerial .fp-air-local {
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.flight-paths-planner .fp-air-local button {flex:1 0 auto;color:#d7c5b3}
+.flight-paths-planner .fp-air-local [data-aerial-action="settings"] {flex:0 0 34px}
+.flight-paths-planner .fp-air-local [data-aerial-action="settings"]:has(span:not([hidden])) {flex-basis:100%}
+.flight-paths-planner .fp-aerial details {color:var(--muted);font-size:.93em}
+.flight-paths-planner .fp-aerial summary {cursor:pointer;line-height:1.7}
+.flight-paths-planner .fp-aerial summary:focus-visible {outline:2px solid var(--gold)}
+.flight-paths-planner .fp-aerial details p {margin:4px 0 7px}
+@container planner (max-width:22em) {
+  .flight-paths-planner .fp-aerial .fp-air-line {flex-wrap:wrap}
+  .flight-paths-planner .fp-aerial .fp-air-line label {flex-basis:100%}
+  .flight-paths-planner .fp-aerial .fp-air-local button {flex-basis:100%}
+  .flight-paths-planner .fp-aerial .fp-air-actions {grid-template-columns:1fr}
+  .flight-paths-planner [data-flight-action="aerial"] {flex-wrap:wrap;gap:3px 8px}
+  .flight-paths-planner [data-flight-action="aerial"] strong {margin-right:auto}
+  .flight-paths-planner [data-flight-action="aerial"] [data-air="summary"] {
+    flex-basis:100%;order:1;text-align:left;font-size:.9em
+  }
+  .flight-paths-planner .fp-aerial .flight-paths-summary dd {font-size:1em}
+  .flight-paths-planner .fp-adjust input {min-width:0}
+  .flight-paths-planner .flight-paths-summary div {display:flex;flex-direction:column;justify-content:space-between}
+  .flight-paths-planner .flight-paths-summary dt {padding-inline:2px}
+}
+@container planner (max-width:16em) {
+  .flight-paths-planner .flight-paths-heading h2 {font-size:1.2em}
+  .flight-paths-planner .flight-paths-tools button i {display:none}
+  .flight-paths-planner .flight-paths-tools .flight-paths-route-button {font-size:min(.94em,5.5cqi)}
+  .flight-paths-planner .flight-paths-primary::before,.flight-paths-planner .flight-paths-primary::after {display:none}
+}
+
+/* The preview contains only the bundled artwork. It never loads a scene token. */
+.flight-paths-settings .flight-settings-body .flight-settings-nav button {padding-inline:.55rem}
+.flight-paths-settings [data-aerial-settings] .fp-air-flags {
+  display:grid;
+  gap:.6rem;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));
+}
+.flight-paths-settings .flight-settings-body [data-aerial-settings] select {text-overflow:ellipsis}
+.flight-paths-settings .flight-settings-panel .fp-air-showcase {
+  background:
+    linear-gradient(90deg,#0d090d75,#4d172345 35%,#22142280 52%,#1d202448,#0d090d99),
+    linear-gradient(0deg,#100a0fe8,#170f1799),url(../assets/vespers.svg) 72% 44%/cover;
+}
+.flight-paths-settings .fp-air-stage {
+  display:flex;
+  position:relative;
+  width:100%;
+  max-width:520px;
+  margin-inline:auto;
+  aspect-ratio:4 / 1;
+  justify-content:center;
+  align-items:center;
+  gap:9%;
+  overflow:hidden;
+}
+.flight-paths-settings .fp-air-stage::before {
+  position:absolute;
+  content:"";
+  width:90%;
+  height:1px;
+  top:50%;
+  background:linear-gradient(90deg,transparent,#d1a65a66,#f4ce90a8,#d1a65a66,transparent);
+}
+.flight-paths-settings .fp-air-emblem {
+  position:relative;
+  width:13%;
+  aspect-ratio:1;
+  display:grid;
+  place-items:center;
+  --flap:0rad;
+  --spread:1;
+  --air-wing:url(../assets/wings/demon.webp);
+  --air-gold:#fac184;
+  --air-metal:#7e1f2d;
+  --air-edge:#ba804c;
+}
+.flight-paths-settings .fp-air-silver {
+  --air-wing:url(../assets/wings/bird.webp);
+  --air-gold:#f7f3e2;
+  --air-metal:#465869;
+  --air-edge:#b9c3ca;
+}
+.flight-paths-settings .fp-air-wing {
+  position:absolute;
+  left:5%;
+  width:183%;
+  height:100%;
+  transform-origin:left center;
+  background:var(--air-wing) left center / contain no-repeat;
+  transform:rotate(calc(-159deg - var(--flap))) scale(var(--spread),-1);
+  filter:drop-shadow(0 3px 2px #000b);
+}
+.flight-paths-settings .fp-air-wing:nth-child(2) {transform:rotate(calc(159deg + var(--flap))) scaleX(var(--spread))}
+.flight-paths-settings .fp-air-silver .fp-air-wing {left:95%;transform:rotate(calc(-21deg - var(--flap))) scaleX(var(--spread))}
+.flight-paths-settings .fp-air-silver .fp-air-wing:nth-child(2) {transform:rotate(calc(21deg + var(--flap))) scale(var(--spread),-1)}
+.flight-paths-settings .fp-air-seal {
+  width:100%;
+  height:100%;
+  position:relative;
+  border:1px solid var(--air-gold);
+  color:var(--air-gold);
+  border-radius:50%;
+  background:radial-gradient(circle at 45% 35%,var(--air-metal),#130d11 72%);
+  box-shadow:0 0 0 2px #1e1215,0 0 0 3px var(--air-edge),0 5px 12px #000b,inset 0 0 0 3px #09070b55;
+  display:grid;
+  place-items:center;
+  font-size:clamp(14px,4.7cqi,28px);
+}
+.flight-paths-settings .fp-air-seal i {filter:drop-shadow(0 2px 2px #09070b)}
+.flight-paths-settings .fp-air-red .fp-air-seal i {transform:scaleX(-1)}
+.flight-paths-settings .fp-air-spark {
+  position:absolute;
+  top:35%;
+  height:30%;
+  width:8%;
+  opacity:0;
+  z-index:1;
+  background:radial-gradient(ellipse,#fff4d1 7%,#f4b460 20%,transparent 75%);
+  clip-path:polygon(50% 0,54% 36%,90% 9%,64% 46%,100% 50%,62% 56%,86% 89%,54% 64%,50% 100%,46% 62%,14% 89%,38% 54%,0 50%,36% 46%,10% 9%,46% 36%);
+}
+@container (max-width:445px) {
+  .flight-paths-settings .flight-settings-body [data-aerial-settings] .flight-settings-line > * {flex-basis:100%}
+}
