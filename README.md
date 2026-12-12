@@ -6,7 +6,21 @@
 
 ![七种内置翼型的 Token 预览](docs/wing-styles.png)
 
-## 安装
+## 0.4.0 预发布版 · 空中交战
+
+两名飞行者近战接敌后，会在其他角色的回合中继续试探、抢高和争位。支持 D&D 5e 与 Midi-QOL 的公开近战结果，也可由 GM 手动演出。缠斗动画保持真实占格、高度与移动消耗不变。
+
+[预发布页面](https://github.com/TevionL/flight-paths/releases/tag/v0.4.0-preview.1) · [下载 0.4.0 ZIP](https://github.com/TevionL/flight-paths/releases/download/v0.4.0-preview.1/flight-paths-0.4.0.zip) · [空战使用说明](https://github.com/TevionL/flight-paths/tree/v0.4.0-preview.1#readme) · [实测与限制](https://github.com/TevionL/flight-paths/blob/v0.4.0-preview.1/docs/qa-0.4.0.md)
+
+在 Foundry 的「附加模块 → 安装模块」中粘贴下面的 **0.4.0 固定版本清单**。与正式版共用同一模块 ID，建议先备份模块和世界，在世界副本中试用。
+
+```text
+https://github.com/TevionL/flight-paths/releases/download/v0.4.0-preview.1/module.json
+```
+
+GM 在「配置飞行路径 → 空中交战」中启用功能。让双方加入同一场战斗并起飞，指定对手后右键自己的 Token，点击羽毛，展开「空中交战」。
+
+## 正式版安装
 
 1. 在 Foundry 设置界面打开 **附加模块 → 安装模块**。
 2. 将下面的链接粘贴到清单地址，点击「安装」。
