@@ -1,0 +1,88 @@
+name: Gothic flight checks
+on:
+  push:
+    branches: [dev/gothic-flight]
+
+concurrency:
+  group: gothic-flight-preview
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check module syntax and exports
+        run: |
+          for f in scripts/*.mjs; do node --check "$f"; done
+          node --input-type=module -e "globalThis.Hooks={once:()=>{}};await import('./scripts/main.mjs')"
+      - name: Run unit tests
+        run: node --test tests/*.test.mjs
+      - name: Install browser fixtures
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund playwright@1.55.1 @fortawesome/fontawesome-free@6.7.2 handlebars@4.7.8
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+      - name: Check the HUD, route editor and responsive layout
+        if: ${{ !cancelled() }}
+        run: node tests/planner-browser.cjs
+      - name: Capture review images
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gothic-ui
+          path: .review/*.png
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+
+  package:
+    needs: review
+    if: github.repository == 'TevionL/flight-paths' && github.ref == 'refs/heads/dev/gothic-flight'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble a standalone test build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/flight-review"
+          out="$RUNNER_TEMP/flight-review/flight-paths-0.3.0.zip"
+          git archive --format=zip --prefix=flight-paths/ --output="$out" HEAD module.json README.md assets docs lang scripts styles templates
+          unzip -tq "$out"
+          unzip -p "$out" flight-paths/module.json | cmp module.json -
+          cp module.json "$RUNNER_TEMP/flight-review/"
+          echo "Test build of $GITHUB_SHA" > "$RUNNER_TEMP/flight-review/BUILD.txt"
+      - name: Update the isolated preview branch only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          folder="$RUNNER_TEMP/flight-review"
+          gh run download "$GITHUB_RUN_ID" --repo "$repo" -n gothic-ui -D "$folder"
+          cd "$folder"
+          git init -q -b dev/gothic-preview
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://github.com/$repo.git"
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin refs/heads/dev/gothic-preview; then
+            git fetch --depth=1 origin refs/heads/dev/gothic-preview
+            git reset --soft FETCH_HEAD
+          fi
+          git add -- BUILD.txt module.json flight-paths-0.3.0.zip *.png
+          git commit -qm "Test package for $GITHUB_SHA"
+          git push origin HEAD:refs/heads/dev/gothic-preview

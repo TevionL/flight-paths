@@ -1,5 +1,6 @@
 import {
-  MODULE_ID, canOpen, commit, getGroundElevation, getTokenAppearance, getWings, installFlightRules, isAirborne,
+  MODULE_ID, getLandingSurfaces, getSceneSurfaces, setLandingSurfaces, setFlightGrant, getFlightGrant,
+  canConfigureWings, canOpen, commit, getGroundElevation, getTokenAppearance, getWings, installFlightRules, isAirborne,
   modeSpeed, positionOf, preview, setSceneGround, setTokenAppearance, setTurnBonus, setWings
 } from "./flight.mjs";
 import {DEFAULT_APPEARANCE, normalizeAppearance, WING_STYLES} from "./appearance.mjs";
@@ -29,9 +30,14 @@ Hooks.once("init", () => {
   });
   installFlightRules();
   installWings({isAirborne, getAppearance: getTokenAppearance, getMotionMode: () => game.settings.get(MODULE_ID, "wingMotion")});
-  const planner = installPlanner({canOpen, preview, commit, getGroundElevation, configureWings});
+  const planner = installPlanner({
+    canOpen, preview, commit, getGroundElevation, configureWings, canConfigureWings, isAirborne,
+    getLandingSurfaces, getFlightGrant, setFlightGrant, setTurnBonus
+  });
   game.modules.get(MODULE_ID).api = Object.freeze({
-    openPlanner: planner.openPlanner, preview, commit, positionOf, getGroundElevation, getWings, setWings,
+    openPlanner: planner.openPlanner, closePlanner: planner.close,
+    getLandingSurfaces, getSceneSurfaces, setLandingSurfaces, getFlightGrant, setFlightGrant,
+    canConfigureWings, preview, commit, positionOf, getGroundElevation, getWings, setWings,
     modeSpeed, setSceneGround, setTurnBonus, isAirborne, getTokenAppearance, setTokenAppearance, configureWings
   });
 });

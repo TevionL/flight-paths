@@ -1,33 +1,22 @@
 import {normalizeAppearance} from "./appearance.mjs";
-import {WING_ART_MOTION} from "./wing-art.mjs";
-
-const TAU = Math.PI * 2;
-const FOLD_DURATION = 210;
-const BUILTIN_WINGS = "modules/flight-paths/assets/wings";
-const DEFAULT_MOTION = Object.freeze({period: 180, amplitude: 0.035, stroke: 0.30, beatDuration: 360});
-const PHASE_BEATS = {
-  takeoff: { strength: 1, duration: 360 },
-  climb: { strength: 0.7, duration: 310 },
-  settle: { strength: 0.52, duration: 290 },
-};
+import {advanceClock, cueClock, makeClock, wingAnchor, wingFrame, wingParts, wingPose} from "./wing-art.mjs";
 
 const wings = new Map();
 const pendingTextures = new Map();
+const settled = new WeakMap();
 let configuration;
 let ticker;
 
-/** Install client-side wing rendering. Rules and movement remain on the Token document. */
 export function installWings({
   isAirborne = () => false,
   getAppearance = () => ({style: "none"}),
   getMotionMode = () => "animate",
 } = {}) {
   if (configuration) return;
-  configuration = { isAirborne, getAppearance, getMotionMode };
+  configuration = {isAirborne, getAppearance, getMotionMode};
   Hooks.on("canvasReady", refreshWings);
   Hooks.on("canvasTearDown", clearWings);
-  Hooks.on("drawToken", synchronizeWings);
-  Hooks.on("refreshToken", synchronizeWings);
+  for (const hook of ["drawToken", "refreshToken"]) Hooks.on(hook, token => synchronizeWings(token));
   Hooks.on("destroyToken", removeWings);
   Hooks.on("updateToken", document => synchronizeWings(document.object));
   Hooks.on("deleteToken", document => {
@@ -38,109 +27,89 @@ export function installWings({
   if (globalThis.canvas?.ready) refreshWings();
 }
 
-/** Apply world or client settings while the current scene is open. */
 export function refreshWings() {
   for (const token of globalThis.canvas?.tokens?.placeables ?? []) synchronizeWings(token);
 }
 
-/** Accent the native takeoff, climb or arrival without updating any Token data. */
+/** Local visual cues never change the committed position or flight state. */
 export function noteWingMotion(token, phase) {
-  const beat = PHASE_BEATS[phase];
-  if (!beat || !configuration) return;
+  if (!configuration || !token) return;
   const now = performance.now();
-  const entry = synchronizeWings(token, {}, phase, now);
-  if (!entry || getEffectiveMotionMode() !== "animate") return;
-  const duration = beat.duration * entry.style.motion.beatDuration / DEFAULT_MOTION.beatDuration;
-  entry.beat = {...beat, duration, startedAt: now};
-  entry.nextBeatAt = nextWingbeat(now + duration);
-}
-
-function synchronizeWings(token, _flags, phase, now = performance.now()) {
-  if (!token || !configuration) return;
-  const mode = getEffectiveMotionMode();
-  const style = getWingAppearance(token);
-  const mesh = token.mesh;
-  const primary = globalThis.canvas?.primary;
-  if (mode === "off" || !style || !primary || mesh?.parent !== primary || token.isPreview) {
-    removeWings(token);
-    return;
-  }
-
-  let entry = wings.get(token);
-  if (entry && (entry.visuals[0].parent !== primary || entry.style.signature !== style.signature)) {
-    removeWings(token);
-    entry = undefined;
-  }
-  const airborne = Boolean(configuration.isAirborne(token));
-  const launching = phase === "takeoff" || phase === "climb";
-  if (!entry && (airborne || launching || isPlayingLanding(token)) && tokenCanDisplayWings(token)) {
-    entry = createWings(token, primary, style, now);
-  }
-  if (!entry) return;
-
-  entry.style = style;
-  entry.airborne = airborne;
-  if (launching) entry.launchUntil = now + 650;
-  if (phase === "settle") entry.launchUntil = 0;
-  updateWings(entry, now, mode);
-  return wings.get(token);
-}
-
-function getWingAppearance(token) {
-  const appearance = normalizeAppearance(configuration.getAppearance(token));
-  const {style, imageLeft, imageRight} = appearance;
-  if (style === "none" || style === "auto" || (style === "image" && !imageLeft)) return null;
-  return {
-    ...appearance,
-    signature: style === "image" ? JSON.stringify([style, imageLeft, imageRight]) : style,
-    motion: WING_ART_MOTION[style] ?? DEFAULT_MOTION
-  };
+  const arriving = phase === "hover" || phase === "settle" || phase === "land";
+  if (arriving) settled.set(token, token.document.movement?.id);
+  else settled.delete(token);
+  const entry = synchronizeWings(token, phase, now);
+  if (!entry || entry.mode !== "animate") return;
+  cueClock(entry.clock, phase, now, entry.style);
 }
 
 function getEffectiveMotionMode() {
   const mode = configuration.getMotionMode();
   if (mode === "off") return mode;
-  const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  return mode === "static" || reduceMotion ? "static" : "animate";
+  const reduced = game.settings.get("flight-paths", "reduceMotion")
+    || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  return mode === "static" || reduced ? "static" : "animate";
 }
 
 function tokenCanDisplayWings(token) {
   const mesh = token.mesh;
   return token.visible && mesh?.visible && mesh.renderable && mesh.alpha > 0
-    && (!token.document.hidden || game.user.isGM)
-    && !token.detectionFilter;
+    && (!token.document.hidden || game.user.isGM) && !token.detectionFilter;
 }
 
-function isPlayingLanding(token) {
-  if (!token.movementAnimationPromise) return false;
-  const animation = token.document.movement?.updateOptions?.animation;
-  return animation?.flightPaths === true && animation.flightPathsLand;
+function isFlying(token) {
+  const movement = token.document.movement;
+  return !!token.movementAnimationPromise && !!movement
+    && movement.updateOptions?.animation?.flightPaths === true
+    && (!settled.has(token) || settled.get(token) !== movement.id);
 }
 
-function createWings(token, primary, style, now) {
-  const {PrimarySpriteMesh} = foundry.canvas.primary;
-  const visuals = [-1, 1].map(side => {
-    const name = `flight-paths-wing-${token.id}-${side}`;
-    const wing = new PrimarySpriteMesh({name, texture: PIXI.Texture.EMPTY});
-    wing.eventMode = "none";
-    wing.visible = false;
-    return primary.addChild(wing);
-  });
+function synchronizeWings(token, phase, now = performance.now()) {
+  if (!token || !configuration) return;
+  let entry = wings.get(token);
+  const airborne = Boolean(configuration.isAirborne(token));
+  const launching = phase === "takeoff" || phase === "climb" || phase === "depart";
+  if (!entry && !airborne && !launching && !isFlying(token)) return;
+  const primary = globalThis.canvas?.primary;
+  const mode = getEffectiveMotionMode();
+  if (mode === "off" || !primary || token.destroyed || token.mesh?.parent !== primary || token.isPreview) {
+    removeWings(token);
+    return;
+  }
+  const style = normalizeAppearance(configuration.getAppearance(token));
+  if (style.style === "none" || style.style === "auto") {
+    removeWings(token);
+    return;
+  }
+
+  const signature = style.style === "image"
+    ? JSON.stringify([style.style, style.imageLeft, style.imageRight, style.split]) : style.style;
+  if (entry && (entry.parent !== primary || entry.signature !== signature || entry.mode !== mode)) {
+    removeWings(token);
+    entry = undefined;
+  }
+  if (!entry) {
+    if (!tokenCanDisplayWings(token) || !(airborne || launching || isFlying(token))) return;
+    entry = createWings(token, primary, style, signature, mode, now);
+  }
+  entry.airborne = airborne;
+  const previous = entry.style;
+  entry.style = entry.fallback ? fallbackStyle(style) : style;
+  if (entry.style.beatInterval !== previous.beatInterval) entry.clock.scheduled = now + style.beatInterval * 1000;
+  if (launching) entry.launchUntil = now + 470;
+  if (phase === "settle" || phase === "land" || phase === "hover") entry.launchUntil = 0;
+  updateWings(entry, now);
+  return wings.get(token);
+}
+
+function createWings(token, parent, style, signature, mode, now) {
   const entry = {
-    token, style, visuals, imageMetrics: [null, null], airborne: false, launchUntil: 0,
+    token, style, parent, signature, mode, visuals: [], airborne: false, launchUntil: 0,
     opening: 0, fromOpening: 0, targetOpening: 0, openingStartedAt: now,
-    phase: Math.random() * TAU, nextBeatAt: nextWingbeat(now), beat: null,
+    clock: makeClock(now, style)
   };
   wings.set(token, entry);
-  if (style.style === "image") {
-    // Left images point left; the renderer's shared coordinate system points right.
-    void loadWingImage(entry, 0, style.imageLeft, -1);
-    void loadWingImage(entry, 1, style.imageRight || style.imageLeft, style.imageRight ? 1 : -1);
-  } else {
-    const path = `${BUILTIN_WINGS}/${style.style}.webp`;
-    void loadWingImage(entry, 0, path, 1);
-    void loadWingImage(entry, 1, path, 1);
-  }
+  void loadPair(entry);
   if (!ticker) {
     ticker = globalThis.canvas.app.ticker;
     ticker.add(tickWings, undefined, PIXI.UPDATE_PRIORITY.OBJECTS - 1);
@@ -148,57 +117,91 @@ function createWings(token, primary, style, now) {
   return entry;
 }
 
-async function loadWingImage(entry, index, path, direction) {
+function fallbackStyle(style) {
+  return {...style, style: "bird", rootX: 0, rootY: .5, split: 0};
+}
+
+// Keep a pair atomic. If either half cannot be loaded both revert to the same local asset.
+async function loadPair(entry) {
+  const active = () => wings.get(entry.token) === entry && !entry.parent.destroyed;
   try {
-    const image = await loadWingTexture(path);
-    const wing = entry.visuals[index];
-    if (wings.get(entry.token) !== entry || wing.destroyed || !(image instanceof PIXI.Texture)
-      || image.width <= 0 || image.height <= 0) return;
-    wing.texture = image;
-    wing.anchor.set(direction === -1 ? 1 : 0, 0.5);
-    const baseScale = Math.min(92 / image.width, 110 / image.height);
-    entry.imageMetrics[index] = {direction, baseScale};
-    updateWings(entry, performance.now(), getEffectiveMotionMode());
+    let specs = wingParts(entry.style, entry.mode === "animate");
+    let textures;
+    try {
+      textures = await Promise.all(specs.map(spec => loadWingTexture(spec.path)));
+      if (entry.style.split && textures[0].width < 20) throw new Error("Pair image is too narrow");
+    } catch (error) {
+      if (!active()) return;
+      if (entry.style.style !== "image") throw error;
+      entry.fallback = true;
+      entry.style = fallbackStyle(entry.style);
+      specs = wingParts(entry.style, entry.mode === "animate");
+      textures = await Promise.all(specs.map(spec => loadWingTexture(spec.path)));
+    }
+    if (!active()) return;
+    for (let i = 0; i < specs.length; i++) {
+      const source = textures[i];
+      const part = specs[i];
+      const frame = wingFrame(part, source.width, source.height);
+      const cropped = !!(part.insect || part.split);
+      const texture = cropped ? new PIXI.Texture(source.baseTexture,
+        new PIXI.Rectangle(source.frame.x + frame.x, source.frame.y + frame.y, frame.w, frame.h)) : source;
+      const suffix = part.rear ? "-rear" : part.halo ? "-flow" : "";
+      const name = "flight-paths-wing-" + entry.token.id + "-" + part.side + suffix;
+      const wing = new foundry.canvas.primary.PrimarySpriteMesh({name, texture});
+      wing.eventMode = "none";
+      wing.visible = false;
+      entry.visuals.push({wing, frame, part, crop: cropped ? texture : null});
+      entry.parent.addChild(wing);
+    }
+    updateWings(entry, performance.now());
   } catch (error) {
-    console.warn("flight-paths | Could not display a wing image", error);
+    if (!active()) return;
+    releaseVisuals(entry);
+    console.warn("flight-paths | Could not display wings", error);
   }
 }
 
-// Foundry retains loaded textures. Sharing in-flight requests also avoids loading each pair twice.
 function loadWingTexture(path) {
+  if (!path) return Promise.reject(new Error("Missing wing image"));
   let pending = pendingTextures.get(path);
   if (!pending) {
-    pending = foundry.canvas.loadTexture(path).finally(() => pendingTextures.delete(path));
+    pending = Promise.resolve().then(() => foundry.canvas.loadTexture(path)).then(image => {
+      if (!(image instanceof PIXI.Texture) || image.width <= 0 || image.height <= 0 || image === PIXI.Texture.EMPTY) {
+        throw new Error("Unavailable wing image");
+      }
+      return image;
+    }).finally(() => pendingTextures.delete(path));
     pendingTextures.set(path, pending);
   }
   return pending;
 }
 
-function nextWingbeat(now) {
-  return now + 2400 + Math.random() * 3900;
-}
-
 function tickWings() {
   const now = performance.now();
   const mode = getEffectiveMotionMode();
-  for (const entry of wings.values()) updateWings(entry, now, mode);
+  for (const entry of wings.values()) {
+    if (entry.mode !== mode) synchronizeWings(entry.token, undefined, now);
+    else updateWings(entry, now);
+  }
 }
 
-function updateWings(entry, now, mode) {
-  const { token, visuals, style } = entry;
+function updateWings(entry, now) {
+  const {token, visuals, style, mode} = entry;
   const mesh = token.mesh;
-  if (mode === "off" || token.destroyed || !mesh?.parent || visuals[0].parent !== mesh.parent) {
+  if (token.destroyed || !mesh?.parent || entry.parent !== mesh.parent || entry.parent.destroyed) {
     removeWings(token);
     return;
   }
-
-  const open = entry.airborne || now < entry.launchUntil || isPlayingLanding(token);
+  const flying = isFlying(token);
+  const open = entry.airborne || now < entry.launchUntil || flying;
   if (entry.targetOpening !== Number(open)) {
     entry.fromOpening = entry.opening;
     entry.targetOpening = Number(open);
     entry.openingStartedAt = now;
   }
-  const time = Math.min(1, (now - entry.openingStartedAt) / FOLD_DURATION);
+  const duration = style.preset === "heavy" ? 295 : style.preset === "light" ? 145 : 210;
+  const time = Math.max(0, Math.min(1, (now - entry.openingStartedAt) / duration));
   const eased = time * time * (3 - 2 * time);
   entry.opening = mode === "static" ? entry.targetOpening
     : entry.fromOpening + (entry.targetOpening - entry.fromOpening) * eased;
@@ -208,54 +211,50 @@ function updateWings(entry, now, mode) {
   }
 
   const visible = entry.opening > 0 && tokenCanDisplayWings(token);
-  const angularMotion = visible && mode === "animate";
-  if (angularMotion && open && now >= entry.nextBeatAt) {
-    entry.beat = {strength: 0.54, duration: style.motion.beatDuration, startedAt: now};
-    entry.nextBeatAt = nextWingbeat(now + style.motion.beatDuration);
+  if (!visible) {
+    for (const {wing} of visuals) wing.visible = false;
+    return;
   }
-  const bodySize = Math.min(token.w, token.h);
-  const graphicScale = bodySize * style.scale / 100;
+  const clock = mode === "animate" ? entry.clock : null;
+  if (clock) advanceClock(clock, style, now, flying);
+  const body = Math.min(token.w, token.h);
   const rotation = mesh.rotation;
   const sine = Math.sin(rotation);
   const cosine = Math.cos(rotation);
 
-  for (const [index, wing] of visuals.entries()) {
-    const image = entry.imageMetrics[index];
-    wing.visible = visible && !!image;
-    if (!wing.visible) continue;
-    const side = index === 0 ? -1 : 1;
-    const phaseOffset = index * 0.42;
-    const flutter = angularMotion ? style.motion.amplitude * style.flutter
-      * Math.sin(now / style.motion.period + entry.phase + phaseOffset) : 0;
-    const beatTime = entry.beat ? (now - entry.beat.startedAt - index * 24) / entry.beat.duration : 0;
-    const beating = angularMotion && entry.beat && beatTime > 0 && beatTime < 1;
-    const stroke = beating ? Math.sin(Math.PI * beatTime) ** 2 * entry.beat.strength * style.flutter : 0;
-    const localX = (side * 0.18 + style.offsetX) * bodySize;
-    const localY = (-0.08 + style.offsetY) * bodySize;
-    wing.position.set(mesh.position.x + localX * cosine - localY * sine,
-      mesh.position.y + localX * sine + localY * cosine);
-    wing.rotation = rotation + side * (style.angle * Math.PI / 180
-      + (1 - entry.opening) * 0.55 - stroke * style.motion.stroke + flutter);
-    const scale = graphicScale * image.baseScale;
-    const compression = Math.max(0.55, 1 - stroke * 0.18);
-    wing.scale.set(side * image.direction * scale * (0.58 + 0.42 * entry.opening) * compression, scale);
-    const shimmer = angularMotion && style.motion.pulse ? 1 - style.motion.pulse * style.flutter
-      * (1 + Math.sin(now / (style.motion.period * 1.4) + entry.phase + phaseOffset)) / 2 : 1;
-    wing.alpha = mesh.alpha * entry.opening * Math.max(0.25, shimmer);
+  for (const {wing, frame, part} of visuals) {
+    if (wing.destroyed) continue;
+    wing.visible = true;
+    const pose = wingPose(style, part, clock, entry.opening);
+    const root = wingAnchor(style, part, frame);
+    wing.anchor.set(root.x, root.y);
+    wing.position.set(mesh.position.x + body * (pose.x * cosine - pose.y * sine),
+      mesh.position.y + body * (pose.x * sine + pose.y * cosine));
+    wing.rotation = rotation + pose.rotation;
+    const scale = body * frame.scale;
+    wing.scale.set(scale * pose.scaleX, scale * pose.scaleY);
+    wing.alpha = mesh.alpha * pose.alpha;
     wing.elevation = mesh.elevation;
     wing.sortLayer = mesh.sortLayer;
     wing.sort = mesh.sort;
-    wing.zIndex = mesh.zIndex - 0.01;
+    wing.zIndex = mesh.zIndex - (part.rear || part.halo ? .02 : .01);
   }
+}
+
+function releaseVisuals(entry) {
+  for (const {wing, crop} of entry.visuals) {
+    if (!wing.destroyed) wing.destroy({children: true, texture: false, baseTexture: false});
+    // Only the generated view belongs to us. The source texture is shared by Foundry.
+    if (crop && !crop.destroyed) crop.destroy(false);
+  }
+  entry.visuals.length = 0;
 }
 
 function removeWings(token) {
   const entry = wings.get(token);
   if (!entry) return;
   wings.delete(token);
-  for (const wing of entry.visuals) {
-    if (!wing.destroyed) wing.destroy({children: true, texture: false, baseTexture: false});
-  }
+  releaseVisuals(entry);
   if (!wings.size && ticker) {
     ticker.remove(tickWings);
     ticker = undefined;
