@@ -137,7 +137,7 @@ async function startFixture(lang) {
     settings:{get(_,key){return key==='rangeOverlay'?true:key==='distanceMode'?'euclidean':false;}},
     modules:new Map()};
   window.ui = {notifications:{info:console.log,warn:console.warn,error:console.error}};
-  window.foundry = {utils:{deepClone:structuredClone,randomID:()=>crypto.randomUUID(),getRoute:p=>p}};
+  window.foundry = {utils:{deepClone:value=>structuredClone(value),randomID:()=>crypto.randomUUID(),getRoute:p=>p}};
   window.CONFIG = {Token:{movement:{actions:{fly:{},walk:{}}}}};
   const {installPlanner}=await import('/scripts/planner.mjs');
   const commits=[];
